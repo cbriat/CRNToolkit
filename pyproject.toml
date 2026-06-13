@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cme_toolkit"
-version = "0.2.0"
-description = "Finite State Projection, SSA, moment closure, and phase-type tools for the Chemical Master Equation."
+version = "0.7.0"
+description = "Finite State Projection, SSA, moment closure, phase-type, structural and adaptation analysis tools, and SBML I/O for the Chemical Master Equation."
 readme = "README.md"
 requires-python = ">=3.9"
 license = {file = "LICENSE"}
@@ -20,6 +20,10 @@ keywords = [
     "moment closure",
     "phase-type distribution",
     "tensor train",
+    "ergodicity",
+    "Foster-Lyapunov",
+    "Lyapunov function",
+    "SBML",
     "systems biology",
 ]
 classifiers = [
@@ -43,6 +47,13 @@ dependencies = [
 [project.optional-dependencies]
 plot = ["matplotlib>=3.0"]
 test = ["pytest>=6.0"]
+analysis = [
+    "cvxpy>=1.3",
+    "networkx>=2.6",
+]
+sbml = [
+    "python-libsbml>=5.18",
+]
 notebook = [
     "matplotlib>=3.0",
     "jupyter>=1.0",

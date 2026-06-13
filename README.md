@@ -14,8 +14,8 @@ of delays with the exact Briat-Khammash reaction-network augmentation.
 
 ## What it does
 
-Given a reaction network, `cme_toolkit` provides four complementary
-toolchains for analyzing its stochastic dynamics:
+Given a reaction network, `cme_toolkit` provides five complementary
+toolchains for analyzing its dynamics:
 
 * **Finite State Projection** for direct numerical solution of the CME.
   * `solve_fsp` integrates `dp/dt = A p` to a given target time with the
@@ -49,6 +49,59 @@ toolchains for analyzing its stochastic dynamics:
     phase species, producing a delay-free network whose joint
     distribution over original species matches the delayed network
     exactly.
+* **Structural and stability analysis**:
+  * **Irreducibility** (`cme_toolkit.irreducibility`): the
+    Gupta-Khammash (2015) test for whether the non-negative orthant is
+    the unique irreducible state-space, via absorbing-state detection,
+    birth/death cascades, the Hermite-normal-form lattice condition
+    (Theorem 4.6), and conservation-law / bounded-species analysis.
+  * **Foster-Lyapunov ergodicity** (`cme_toolkit.foster_lyapunov`): the
+    Gupta-Briat-Khammash (2014) linear-Lyapunov tests with LP (`A v < 0`
+    and the `N_q` cone), SDP (`M(v) <= 0`), and copositive (SDP +
+    nonnegative) certificates, plus interval / robust / sign /
+    structural variants from Briat-Khammash (2021). Reports the
+    first-moment bound `c1/c2` and ergodicity decay rate.
+  * **Deterministic analysis** (`cme_toolkit.deterministic`):
+    reaction-rate-equation simulation, multistart steady-state finding,
+    and Jacobian and quadratic-Lyapunov stability classification
+    (recovers Schlogl bistability).
+  * **Robust Lyapunov Functions** (`cme_toolkit.rlf`): the
+    Al-Radhawi-Angeli-Sontag (2020) framework certifying structural
+    attractivity via rank-one extremals, the iterative convex
+    piecewise-linear RLF construction (Theorem 3), a verification LP,
+    and the graphical Max-Min / M-network test (Theorem 4).
+* **Visualization** (`cme_toolkit.visualization`): a 3D waterfall plot
+  for distributions over time `p(x; t)` (paired with
+  `solve_fsp_timeseries`, which evaluates the CME at every requested
+  time point exactly), and a 2D heatmap of a joint distribution with
+  the two marginals drawn on the top and right.
+* **SBML I/O** (`cme_toolkit.sbml`): read and write SBML Level 3
+  documents via libsbml. Mass-action kinetic laws are detected and
+  round-tripped exactly; other rate laws (Hill, Michaelis-Menten,
+  arbitrary MathML) are imported as custom propensities. Optional
+  extra `[sbml]`.
+* **Adaptation analysis** (`cme_toolkit.crn_structure`, `acr`, `rpa`,
+  `adaptation`, `araujo_liotta`): a cascade of structural properties.
+  CRN structure reports complexes, linkage classes, deficiency, and
+  the Feinberg Deficiency Zero / One Theorem verdicts. ACR detection
+  uses the Shinar-Feinberg (2010) theorem and a
+  Karp-Millan-Salaria-Shiu structural extension, with the
+  Cappelletti-Gupta-Khammash (2020) linear integrator construction.
+  maxRPA detection uses the Gupta-Khammash (2022) characterization in
+  both deterministic and stochastic settings, with integrator
+  extraction. **Araujo-Liotta (2023) Grobner-basis RPA polynomial
+  extraction** handles networks of arbitrary deficiency and topology
+  where the earlier tests cannot apply. The unified
+  `analyze_adaptation` entry point reports the strongest established
+  property.
+* **CRN structural and algebraic properties** (`cme_toolkit.crn_properties`):
+  individual predicates `is_weakly_reversible`, `is_reversible`,
+  `is_consistent`, `is_complex_balanced` (Horn-Jackson + algebraic),
+  `is_detailed_balanced` (Wegscheider conditions on each fundamental
+  cycle, with violation reporting), `is_endotactic` /
+  `is_strongly_endotactic` (Gopalkrishnan-Miller-Shiu 2014), plus the
+  unified `deficiency_report` audit and a `plot_reaction_graph`
+  directed-graph visualization.
 
 A user manual covering theory, API, and worked examples is in
 [`docs/manual.pdf`](docs/manual.pdf). Executable scripts are under
@@ -64,11 +117,16 @@ pip install -e .
 ```
 
 Runtime dependencies are NumPy, SciPy, and SymPy (the last only needed
-by the moments module). To also build the notebooks, install the
-optional extras:
+by the moments module). The structural-analysis tools work out of the
+box with SciPy alone, but the semidefinite and copositive ergodicity
+certificates and the graphical RLF test gain `cvxpy` and `networkx` from
+the optional `analysis` extra (they degrade gracefully when absent). To
+also build the notebooks, install the relevant extras:
 
 ```bash
-pip install -e ".[notebook]"
+pip install -e ".[analysis]"        # cvxpy + networkx for SDP / graph tests
+pip install -e ".[sbml]"            # python-libsbml for SBML I/O
+pip install -e ".[notebook]"        # jupyter stack
 ```
 
 ## 60-second tour
@@ -210,6 +268,23 @@ cme_toolkit/
     fsp.py            transient FSP solver
     sfsp.py           stationary FSP solver
     tensor.py         tensor-structured operator and transient solver
+    ssa.py            stochastic simulation algorithms
+    moments.py        moment-closure solvers
+    phasetype.py      phase-type delays and Briat-Khammash augmentation
+    irreducibility.py irreducible state-space analysis (Gupta-Khammash)
+    foster_lyapunov.py  ergodicity tests (Gupta-Briat-Khammash et al.)
+    deterministic.py  RRE simulation, steady states, stability
+    rlf.py            Robust Lyapunov Functions (Al-Radhawi et al.)
+    visualization.py  3D waterfall + joint heatmap with marginals
+    sbml.py           SBML Level 3 import / export (libsbml)
+    crn_structure.py  Complexes, linkage classes, deficiency (Feinberg)
+    acr.py            Absolute Concentration Robustness (Shinar-Feinberg,
+                      Cappelletti-Gupta-Khammash integrator)
+    rpa.py            maximal Robust Perfect Adaptation (Gupta-Khammash)
+    adaptation.py     analyze_adaptation cascade
+    araujo_liotta.py  Grobner-basis RPA polynomial extraction (any deficiency)
+    crn_properties.py Structural / algebraic predicates and report
+    _convex.py        LP / SDP / copositive backend abstraction
   docs/
     manual.tex        LaTeX user manual
     manual.pdf        compiled PDF
@@ -217,7 +292,14 @@ cme_toolkit/
   examples/           runnable .py example scripts
   notebooks/          Jupyter notebooks with figures
   tests/
-    test_all.py       unit tests
+    test_all.py       core FSP/operator unit tests
+    test_new_modules.py  SSA / moments / phase-type tests
+    test_analysis.py  irreducibility / ergodicity / deterministic / RLF
+    test_visualization.py  FSP timeseries + plotting helpers
+    test_sbml.py      SBML import / export (skipped without libsbml)
+    test_adaptation.py  CRN structure, ACR, maxRPA
+    test_crn_properties.py  WR / reversibility / complex+detailed balance / endotactic
+    test_araujo_liotta.py  Grobner-basis RPA polynomial extraction
   .github/workflows/  CI configuration
 ```
 
@@ -225,13 +307,20 @@ cme_toolkit/
 
 ```bash
 python3 tests/test_all.py
+python3 tests/test_new_modules.py
+python3 tests/test_analysis.py
+python3 tests/test_visualization.py
+python3 tests/test_sbml.py
+python3 tests/test_adaptation.py
+python3 tests/test_crn_properties.py
+python3 tests/test_araujo_liotta.py
 ```
 
 The full suite runs in roughly ten seconds.
 
 ## References
 
-The toolkit implements algorithms from three primary sources:
+The toolkit implements algorithms from the following primary sources.
 
 1. Munsky, B. and Khammash, M.,
    *The finite state projection algorithm for the solution of the chemical master equation*,
@@ -242,6 +331,48 @@ The toolkit implements algorithms from three primary sources:
 3. Kazeev, V., Khammash, M., Nip, M. and Schwab, C.,
    *Direct solution of the chemical master equation using quantized tensor trains*,
    PLoS Comput. Biol. **10**, e1003359 (2014).
+
+The structural and stability analysis tools implement:
+
+4. Gupta, A., Briat, C. and Khammash, M.,
+   *A Scalable Computational Framework for Establishing Long-Term Behavior of Stochastic Reaction Networks*,
+   PLoS Comput. Biol. **10**, e1003669 (2014).
+5. Gupta, A. and Khammash, M.,
+   *A scalable method for finding irreducible state-spaces for stochastic models of biochemical reaction networks*,
+   arXiv:1505.06594 (2015).
+6. Briat, C. and Khammash, M.,
+   *Ergodicity, Output-Controllability, and Antithetic Integral Control of Uncertain Stochastic Reaction Networks*,
+   IEEE Trans. Automat. Contr. **66**, 2087-2098 (2021).
+7. Al-Radhawi, M. A., Angeli, D. and Sontag, E. D.,
+   *A computational framework for a Lyapunov-enabled analysis of biochemical reaction networks*,
+   PLoS Comput. Biol. **16**, e1007681 (2020).
+8. Shinar, G. and Feinberg, M.,
+   *Structural sources of robustness in biochemical reaction networks*,
+   Science **327**, 1389-1391 (2010).
+9. Cappelletti, D., Gupta, A. and Khammash, M.,
+   *A hidden integral structure endows absolute concentration robust systems with resilience to dynamical concentration disturbances*,
+   J. R. Soc. Interface **17**, 20200437 (2020).
+10. Gupta, A. and Khammash, M.,
+    *Universal structural requirements for maximal robust perfect adaptation in biomolecular networks*,
+    PNAS **119**, e2207802119 (2022).
+11. Feinberg, M.,
+    *Foundations of Chemical Reaction Network Theory*,
+    Springer (2019).
+12. Horn, F.,
+    *Necessary and sufficient conditions for complex balancing in chemical kinetics*,
+    Arch. Rational Mech. Anal. **49**, 172-186 (1972).
+13. Horn, F. and Jackson, R.,
+    *General mass action kinetics*,
+    Arch. Rational Mech. Anal. **47**, 81-116 (1972).
+14. Gopalkrishnan, M., Miller, E. and Shiu, A.,
+    *A geometric approach to the global attractor conjecture*,
+    SIAM J. Appl. Dyn. Syst. **13**, 758-797 (2014).
+15. Araujo, R. P. and Liotta, L. A.,
+    *Universal structures for adaptation in biochemical reaction networks*,
+    Nat. Commun. **14**, 2251 (2023).
+16. Briat, C., Gupta, A. and Khammash, M.,
+    *Antithetic integral feedback ensures robust perfect adaptation in noisy biomolecular networks*,
+    Cell Systems **2**, 15-26 (2016).
 
 Full citations are in [`docs/refs.bib`](docs/refs.bib).
 

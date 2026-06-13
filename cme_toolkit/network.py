@@ -77,11 +77,19 @@ class Reaction:
     delay: Any = None
     delayed_stoich: np.ndarray | None = None
     delay_consuming: bool = True
+    reactants: np.ndarray | None = None
+    products: np.ndarray | None = None
+    rate_constant: float | None = None
+    kind: str = "custom"
 
     def __post_init__(self) -> None:
         self.stoich = np.asarray(self.stoich, dtype=np.int64)
         if self.stoich.ndim != 1:
             raise ValueError("Stoichiometry must be a 1-D vector.")
+        if self.reactants is not None:
+            self.reactants = np.asarray(self.reactants, dtype=np.int64)
+        if self.products is not None:
+            self.products = np.asarray(self.products, dtype=np.int64)
         if self.delay is not None:
             if self.delayed_stoich is None:
                 raise ValueError(
@@ -94,6 +102,14 @@ class Reaction:
                 raise ValueError(
                     "delayed_stoich must have the same shape as stoich."
                 )
+
+    @property
+    def order(self) -> int:
+        """Reaction order (total number of reactant molecules), or -1 if
+        the reactant pattern is unknown (custom propensity)."""
+        if self.reactants is None:
+            return -1
+        return int(self.reactants.sum())
 
     @property
     def is_delayed(self) -> bool:
@@ -155,6 +171,43 @@ class ReactionNetwork:
         return np.stack([r.stoich for r in self.reactions], axis=1)
 
     @property
+    def reactant_matrix(self) -> np.ndarray:
+        """The (num_species x num_reactions) reactant-count matrix (nu^-).
+
+        Column k holds the consumed molecule counts of reaction k. Custom
+        reactions without a recorded reactant pattern contribute a zero
+        column; use with care for networks mixing mass-action and custom
+        propensities.
+        """
+        d, R = self.num_species, self.num_reactions
+        out = np.zeros((d, R), dtype=np.int64)
+        for k, r in enumerate(self.reactions):
+            if r.reactants is not None:
+                out[:, k] = r.reactants
+        return out
+
+    @property
+    def product_matrix(self) -> np.ndarray:
+        """The (num_species x num_reactions) product-count matrix (nu^+)."""
+        d, R = self.num_species, self.num_reactions
+        out = np.zeros((d, R), dtype=np.int64)
+        for k, r in enumerate(self.reactions):
+            if r.products is not None:
+                out[:, k] = r.products
+        return out
+
+    @property
+    def is_mass_action(self) -> bool:
+        """True if every reaction records a reactant/product pattern."""
+        return all(r.reactants is not None for r in self.reactions)
+
+    @property
+    def max_order(self) -> int:
+        """Highest reaction order present (0=source, 1=uni, 2=bi, ...)."""
+        orders = [r.order for r in self.reactions if r.order >= 0]
+        return max(orders) if orders else -1
+
+    @property
     def is_time_varying(self) -> bool:
         """True if any reaction has a time-varying propensity."""
         return any(r.time_varying for r in self.reactions)
@@ -184,6 +237,10 @@ class ReactionNetwork:
         delay: Any = None,
         delayed_stoich=None,
         delay_consuming: bool = True,
+        reactants=None,
+        products=None,
+        rate_constant: float | None = None,
+        kind: str = "custom",
     ) -> Reaction:
         """Add an arbitrary reaction with a custom propensity callable.
 
@@ -195,10 +252,21 @@ class ReactionNetwork:
         delayed reaction; the immediate effect at firing time is given by
         ``stoich`` and the deferred effect at delay completion by
         ``delayed_stoich``.
+
+        The optional ``reactants`` and ``products`` (dicts or length-d
+        arrays) record the consumed and produced molecule counts. They are
+        populated automatically by ``add_mass_action`` and are used by the
+        analysis tools (irreducibility, Foster-Lyapunov, RLF). ``kind`` is
+        one of ``"source"``, ``"unimolecular"``, ``"bimolecular"``,
+        ``"higher_order"``, or ``"custom"``.
         """
         stoich_vec = self._coerce_stoich(stoich)
         delayed_vec = (self._coerce_stoich(delayed_stoich)
                        if delayed_stoich is not None else None)
+        reactants_vec = (self._coerce_stoich(reactants)
+                         if reactants is not None else None)
+        products_vec = (self._coerce_stoich(products)
+                        if products is not None else None)
         rxn = Reaction(
             stoich=stoich_vec,
             propensity=propensity,
@@ -208,6 +276,10 @@ class ReactionNetwork:
             delay=delay,
             delayed_stoich=delayed_vec,
             delay_consuming=delay_consuming,
+            reactants=reactants_vec,
+            products=products_vec,
+            rate_constant=rate_constant,
+            kind=kind,
         )
         self.reactions.append(rxn)
         return rxn
@@ -399,11 +471,19 @@ class ReactionNetwork:
         if not name:
             name = _mass_action_label(reactants, products, self.species)
 
+        order = int(nu_in.sum())
+        kind = {0: "source", 1: "unimolecular", 2: "bimolecular"}.get(
+            order, "higher_order")
+
         return self.add_reaction(
             stoich=stoich,
             propensity=propensity,
             name=name,
             separable_factors=factors,
+            reactants=nu_in,
+            products=nu_out,
+            rate_constant=float(rate),
+            kind=kind,
         )
 
     def _coerce_stoich(self, stoich) -> np.ndarray:

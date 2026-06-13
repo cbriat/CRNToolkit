@@ -864,6 +864,446 @@ Carlo error.
 \label{sec:impl}
 
 % ======================================================================
+\section{Visualization}
+\label{sec:visualization}
+
+The module \texttt{cme\_toolkit.visualization} provides two reusable
+matplotlib helpers for CME distributions, both built on the standard
+solver outputs.
+
+\subsection{Distributions over time as a 3D waterfall}
+
+\verb|plot_distribution_waterfall| draws a family of 1D distributions
+$p(x; t)$ as stacked curves in a 3D axis with $(x, t, p)$ for axes. The
+intended input is the output of \verb|solve_fsp_timeseries|, which
+returns the truncated CME solution at every requested time:
+\begin{verbatim}
+ts = solve_fsp_timeseries(network, [0], times, tolerance=1e-7)
+plot_distribution_waterfall(
+    ts.P, ts.times, state_space=ts.state_space, species_index=0,
+    species_name="X", cmap="viridis")
+\end{verbatim}
+The function accepts either full joint-probability vectors on a
+\verb|state_space| (it marginalises onto a chosen species) or a 2D array
+of pre-marginalised distributions with an explicit $x$ axis. The
+probability axis auto-clips at the 99th percentile of curves after
+$t > 0$, which keeps a delta-like initial condition from compressing the
+rest of the time axis to a flat ribbon; pass \verb|zlim| to override.
+
+The companion solver \verb|solve_fsp_timeseries| applies
+\verb|expm_multiply| piecewise across the requested time grid, so the
+distribution at every $t_k$ is exact (no grid snapping). It is a drop-in
+for \verb|solve_fsp| when more than one time point is wanted.
+
+\subsection{Joint distribution as a heatmap with marginals}
+
+\verb|plot_joint_heatmap| renders a 2D joint $p(x_i, x_j)$ as a heatmap
+with the two marginals drawn as bar plots on the top (the heatmap's
+$x$-axis variable) and right (the $y$-axis variable):
+\begin{verbatim}
+fsp = solve_fsp(network, [0, 0], t_final=30.0)
+plot_joint_heatmap(
+    fsp.p, state_space=fsp.state_space, species_indices=(0, 1),
+    species_names=("M", "P"))
+\end{verbatim}
+A flat probability vector on a \verb|state_space| is automatically
+marginalised onto the requested pair of species; an explicit 2D array
+is accepted directly. The display autocrops to the smallest interval
+containing 99.9\,\% of each marginal's mass, which avoids large empty
+regions on a generously truncated FSP solution; this can be disabled
+(\verb|autocrop=False|) or overridden with explicit \verb|xlim| /
+\verb|ylim|. A \verb|log_color| option switches to a logarithmic
+colour scale, useful for long-tailed distributions and for bimodal
+joints where the two basins differ by an order of magnitude.
+
+% ======================================================================
+\section{SBML Import and Export}
+\label{sec:sbml}
+
+The module \texttt{cme\_toolkit.sbml} reads and writes Systems Biology
+Markup Language (SBML) Level 3 documents via the reference
+\texttt{libsbml} library. SBML is the lingua franca of computational
+systems biology; supporting it means \texttt{cme\_toolkit} networks can
+be exchanged with COPASI, BioModels, Tellurium, libRoadrunner, and
+hundreds of other tools.
+
+\subsection{Reading}
+
+\verb|read_sbml(path)| and \verb|from_sbml_string(xml)| return a
+\texttt{ReactionNetwork}. Each SBML \verb|<species>| becomes a network
+species (in amount mode, which is the correct choice for stochastic CME
+models); each \verb|<reaction>| becomes a \texttt{Reaction} whose
+kinetic law is parsed from MathML into a SymPy expression, with global
+\verb|<parameter>| values and local \verb|<kineticLaw>| parameters
+substituted in.
+
+The reader then classifies each kinetic law. If it matches a
+mass-action form
+\begin{equation}
+  r_k(\vect{x}) = c_k \prod_i x_i^{\nu^-_{ik}}
+\end{equation}
+for a non-negative real $c_k$ and the reaction's reactant pattern, the
+\texttt{Reaction} is built via \verb|add_mass_action| with the rate
+constant and reactant pattern recorded; the structural analysis tools
+(irreducibility, Foster-Lyapunov ergodicity, Robust Lyapunov Functions)
+work on it unchanged. Otherwise the kinetic law (Hill, Michaelis-Menten,
+arbitrary MathML) is lambdified into a NumPy callable and the reaction
+is built as a custom-propensity reaction with \verb|kind="custom"|.
+Custom reactions can be simulated by SSA, but the structural tools
+that require integer reactant patterns refuse to act on them.
+
+Boundary-condition species are read as constant external pools and
+substituted into kinetic laws; compartment volumes are read and warned
+about if they differ from 1 (the CME assumes well-mixed unit volume);
+SBML rules, events, and function definitions trigger a warning but do
+not block the import.
+
+\subsection{Writing}
+
+\verb|write_sbml(network, path)| and \verb|to_sbml_string(network)|
+emit SBML Level 3 Version 2. Mass-action reactions become
+\verb|<kineticLaw>| elements of the form $k \cdot X_1^{\nu_1} \cdots
+X_d^{\nu_d}$ with one explicit \verb|<parameter>| per distinct rate
+constant. Networks originally imported from SBML reuse their source
+parameter names and the original kinetic-law formulas via the
+\verb|_sbml_meta| / \verb|_sbml_formula| attributes, so a read $\to$
+write cycle preserves the user's parameter conventions and rate-law
+expressions verbatim.
+
+Custom-propensity reactions built from a Python callable alone (with no
+SBML formula on record) raise a \verb|ValueError| on export: there is
+no symbolic representation to write out. If you build a Hill-repression
+toggle switch by reading an SBML file, you can write it back; if you
+build it from scratch in Python with a closure, you cannot. This
+asymmetry is intentional and the error message says so.
+
+\subsection{Optional dependency}
+
+The module needs \verb|libsbml|, which is optional:
+\begin{verbatim}
+pip install python-libsbml          # standalone
+pip install cme_toolkit[sbml]       # via the extra
+\end{verbatim}
+If \verb|libsbml| is missing, the SBML functions raise
+\verb|SBMLNotInstalled| with an install hint; the rest of the package
+remains usable.
+
+% ======================================================================
+\section{CRN Structure, ACR, and Robust Perfect Adaptation}
+\label{sec:adaptation}
+
+The modules \texttt{cme\_toolkit.crn\_structure}, \texttt{acr},
+\texttt{rpa}, and \texttt{adaptation} together implement a cascade of
+structural and adaptation properties: chemical reaction network
+structure (complexes, linkage classes, deficiency), absolute
+concentration robustness (Shinar and Feinberg), and maximal robust
+perfect adaptation (Gupta and Khammash).
+
+\subsection{Reaction network structure}
+
+For a mass-action network with stoichiometry matrix $\mat{S}$, the
+module enumerates the distinct \emph{complexes} (multisets of species
+that appear on either side of a reaction arrow), groups them into
+\emph{linkage classes} (weakly connected components of the reaction
+graph) and \emph{strong-linkage classes} (strongly connected
+components), and identifies the \emph{terminal} strong-linkage classes
+(those with no outgoing reaction to a different SLC). The
+\emph{deficiency} is the non-negative integer
+\begin{equation}
+  \delta = n - \ell - s,
+\end{equation}
+where $n$ is the number of complexes, $\ell$ the number of linkage
+classes, and $s = \mathrm{rank}(\mat{S})$. \verb|crn_structure| returns
+a \verb|CRNStructure| containing all of these together with the
+\emph{Deficiency Zero Theorem} and \emph{Deficiency One Theorem}
+verdicts on the existence and uniqueness of positive equilibria
+\citep{feinberg2019foundations}: a weakly reversible deficiency-0
+network admits exactly one positive equilibrium in each stoichiometric
+compatibility class (it is complex-balanced and locally asymptotically
+stable), while a deficiency-0 network that is not weakly reversible
+admits no positive equilibrium at all.
+
+\subsection{Absolute Concentration Robustness}
+
+\citet{shinar2010structural} prove that a deficiency-1 mass-action
+system admitting a positive steady state has ACR in species $S$
+whenever two non-terminal complexes differ only in species $S$.
+\verb|test_shinar_feinberg_acr| applies this criterion exactly: it
+runs the structural analysis, enumerates non-terminal complex pairs
+that differ in a single species, and reports the certified ACR
+species. A complementary structural test
+(\verb|test_kms_structural_acr|) extends the criterion to some cases
+that fall outside the deficiency-1 hypothesis, by requiring both the
+single-species complex-pair condition and that the species lies in the
+left null space of $\mat{S}$ (i.e.\ is conserved).
+
+\citet{cappelletti2020hidden} prove that every Shinar-Feinberg ACR
+system hides a linear \emph{constrained integrator}: there exists a
+vector $\vect{b} \in \R^d$ such that $\phi(\vect{x}) = \langle \vect{b},
+\vect{x}\rangle$ satisfies
+\begin{equation}
+  \frac{d}{dt} \phi(\vect{x}(t)) = L(\vect{x}(t))\bigl(
+    x_S^{(y_j - y_i)_S}(t) - q^{(y_j - y_i)_S}\bigr),
+\end{equation}
+where $L$ is a non-negative monomial and $q$ is the ACR value.
+\verb|construct_acr_integrator| solves the linear system over the
+kinetic matrix $Y A_\kappa$ to recover $\vect{b}$, the ACR value
+expressed in terms of the rate constants, and the deviation power
+$(y_j - y_i)_S$.
+
+\subsection{Robust Perfect Adaptation}
+
+\citet{gupta2022universal} show that a network has \emph{maximal RPA}
+in an output species $X_1$ (the set point depends on the minimum
+number of rate constants, which they prove must be two) if and only if
+two stoichiometric conditions hold. Condition (7), the
+\emph{deterministic} case: reactions 1 and 2 differ in reactant counts
+of $X_1$ but agree on every other species. Condition (12), the
+\emph{stochastic} case: reactions 1 and 2 only have $X_1$ as a
+reactant, and exactly one has $\nu_{1,k}=1$ and the other
+$\nu_{1,k}=0$. Both cases also require the universal algebraic
+condition (8): there exists a vector $\vect{q} \in \R^N$ and
+$\kappa > 0$ with
+\begin{equation}
+  \vect{q}^\top \mat{S} = (\kappa, -1, 0, \ldots, 0).
+\end{equation}
+\verb|test_rpa| searches over all ordered reaction pairs and species
+permutations, applying the appropriate condition for the chosen
+setting. When the conditions hold it reports $\vect{q}$, $\kappa$, the
+antithetic vs.\ homothetic classification (based on the sign pattern
+of $\vect{q}$), the positive and negative \emph{charge sets} $C^+$ and
+$C^-$, and the set-point formula. The trivial RPA case (the output
+species lies outside the span of the susceptible reactions, so the
+property is vacuous) is detected and reported separately.
+
+The maxRPA \emph{integrator} is read off $\vect{q}$ by
+\verb|construct_rpa_integrator|. In the stochastic case
+\begin{equation}
+  F(\vect{x}) = \frac{1}{\theta_2} \langle \vect{q}, \vect{x}\rangle,
+\end{equation}
+and in the deterministic case the integrator is the
+monomial-weighted generalisation. For the antithetic integral feedback
+controller of \citet{gupta2022universal}, Fig.\ 1A, the toolkit
+recovers $\vect{q} = (0, 1, -1, 0)$, $\kappa = 1$, set point
+$\E[X_1] = \theta_1/\theta_2$, integrator $F(\vect{x}) = (X_2 - X_3)/
+\theta_2$, all matching the paper exactly.
+
+\subsection{Unified analysis}
+
+\verb|analyze_adaptation| runs the cascade in order of decreasing
+strength: structure first, then ACR, then deterministic and stochastic
+maxRPA. The strongest non-trivial property is reported together with
+the appropriate integrator. The ranking demotes trivial maxRPA below
+ACR, so a network that is only maxRPA in the vacuous sense (no
+susceptible reaction affects the output) does not crowd out a genuine
+ACR property.
+
+% ======================================================================
+\section{Structural and Algebraic Predicates}
+\label{sec:crn-properties}
+
+Beyond deficiency, the module \texttt{cme\_toolkit.crn\_properties}
+surfaces individual predicates and a unified
+\verb|deficiency_report| audit covering the standard CRNT properties.
+
+\subsection{Weak reversibility and reversibility}
+
+A network is \emph{weakly reversible} if every linkage class is a
+single strong-linkage class — equivalently, every reaction lies on a
+directed cycle, or every complex is reachable from every other complex
+in the same linkage class via a directed path. It is (plain)
+\emph{reversible} if every reaction $y \to y'$ has its exact reverse
+$y' \to y$ in the network. Reversible $\Rightarrow$ weakly reversible,
+not conversely; the 3-cycle $X \to Y \to Z \to X$ is the canonical
+example of weakly reversible but not reversible.
+\verb|is_weakly_reversible| and \verb|is_reversible| return the two
+predicates.
+
+\subsection{Consistency}
+
+A network is \emph{consistent} if there exists a strictly positive
+flux vector $\vect{v} > 0$ with $\mat{S} \vect{v} = 0$. Equivalently,
+the network admits a steady state at which every reaction fires.
+Consistency is necessary for the existence of any positive equilibrium
+with all reaction rates strictly positive. \verb|is_consistent| solves
+the linear program $\mat{S} \vect{v} = 0, \vect{v} \ge 1$ via
+\verb|scipy.optimize.linprog|.
+
+\subsection{Complex balance}
+
+A positive equilibrium is \emph{complex balanced} if, at it, the rate
+of formation of each complex equals its rate of consumption. The
+Horn-Jackson Deficiency Zero Theorem guarantees that every weakly
+reversible network of deficiency 0 is complex-balanced at every
+positive rate vector. For networks outside this class, the algebraic
+test (necessary and sufficient at given rates) is: there exists
+$\psi > 0$ with $\mat{A}_\kappa \psi = 0$, where $\mat{A}_\kappa$ is
+the kinetic Laplacian. \verb|is_complex_balanced(network)| returns the
+structural verdict when applicable and falls back to the LP feasibility
+test; \verb|complex_balance_certificate| returns the $\psi$ vector when
+one exists.
+
+\subsection{Detailed balance and Wegscheider conditions}
+
+Detailed balance is strictly stronger than complex balance: it requires
+the network to be reversible \emph{and} the rate-constant products
+around every fundamental cycle to match. Specifically, around each
+cycle $\omega$ in the underlying undirected reaction graph,
+\begin{equation}
+  \prod_{(y \to y') \in \omega} k_{y \to y'} =
+  \prod_{(y' \to y) \in \omega} k_{y' \to y}.
+\end{equation}
+\verb|is_detailed_balanced| extracts a spanning tree of the reaction
+graph, treats each non-tree edge as defining a fundamental cycle, and
+checks the Wegscheider relation on each. The function returns the
+boolean verdict together with a list of human-readable violation
+descriptions identifying the cycle and the offending ratio.
+
+A useful sanity check: a weakly reversible deficiency-0 network with
+the \emph{wrong} rate constants remains complex-balanced (by
+Horn-Jackson) but fails detailed balance — exactly the distinction
+between rate-independent and rate-dependent thermodynamic constraints.
+The \verb|crn_properties.py| example demonstrates this with a
+reversible 4-cycle whose Wegscheider product is $0.4 \ne 1$.
+
+\subsection{Endotactic networks}
+
+\citet{gopalkrishnan2014geometric} introduce the \emph{endotactic}
+property as a structural sufficient condition for persistence: a
+network is endotactic if for every direction $\vect{w}$ and every
+reaction $y \to y'$ where $\langle \vect{w}, y \rangle$ is the maximum
+over all reactant complexes, the reaction vector satisfies
+$\langle \vect{w}, y' - y \rangle \le 0$. Geometrically, no reaction
+ever pulls a "boundary" complex outward across a supporting hyperplane
+of the reactant polytope. \verb|is_endotactic| solves the per-reaction
+LP that searches for a violating direction; \verb|is_strongly_endotactic|
+strengthens the condition to require strict negativity for at least one
+boundary direction.
+
+\subsection{Unified report}
+
+\verb|deficiency_report| runs all predicates plus the
+\verb|crn_structure| analysis and returns a \verb|DeficiencyReport|
+dataclass with a \verb|.summary()| method that prints the full audit:
+species count, complexes, linkage classes, rank, deficiency, terminal
+strong-linkage classes, per-linkage-class deficiencies, the predicates
+listed above, the complex- and detailed-balance details, the
+endotactic classification, and the Deficiency Zero / One Theorem
+verdicts. \verb|plot_reaction_graph| draws the reaction graph as a
+directed multigraph with vertices coloured by strong-linkage class or
+linkage class.
+
+% ======================================================================
+\section{Araujo-Liotta Gr\"obner-basis RPA Detection}
+\label{sec:araujo-liotta}
+
+The module \texttt{cme\_toolkit.araujo\_liotta} implements the
+algorithmic test of \citet{araujo2023universal} for robust perfect
+adaptation in mass-action chemical reaction networks. Unlike the
+Shinar-Feinberg theorem (restricted to deficiency-1 networks) or the
+Gupta-Khammash maxRPA characterization (restricted to a specific
+reaction-pair structure), the Araujo-Liotta method handles networks
+of \emph{arbitrary deficiency} and \emph{arbitrary topology}.
+
+\subsection{Theorem 1}
+
+For a mass-action network with species $x_1, \ldots, x_n$ and rate
+equations $\dot x_i = f_i(\mathbf{x})$, Araujo and Liotta prove that
+the network exhibits RPA in species $x_i$ if and only if there exist
+polynomials $h_1, \ldots, h_n \in \mathbb{R}[\mathbf{x}]$ such that
+\begin{equation}
+  h_1 f_1 + h_2 f_2 + \cdots + h_n f_n
+  = g(x_i, x_j) \cdot (x_i - c) \equiv \rho,
+\end{equation}
+where $x_j$ is any non-RPA-capable species, $g$ is the
+\emph{pairing function}, and $c$ is the \emph{setpoint} -- a rational
+function of the rate constants alone. The right-hand side is called
+the RPA polynomial: it is a function of exactly two species, with one
+appearing as a linear factor $(x_i - c)$ whose root is the setpoint.
+
+\subsection{Algorithm}
+
+The existence of such a linear combination is the algebraic statement
+that $\rho$ lies in the elimination ideal
+$\langle f_1, \ldots, f_n \rangle \cap \mathbb{R}[x_i, x_j]$.
+Computing this ideal is a textbook elimination task: compute a
+Gr\"obner basis with a monomial ordering that puts the variables to
+be eliminated first, then extract basis elements involving only
+$\{x_i, x_j\}$. The function \verb|compute_rpa_polynomial| runs this
+algorithm via SymPy:
+\begin{enumerate}
+\item Build the symbolic mass-action rate polynomials
+  $f_1, \ldots, f_n$ via \verb|rre_symbolic|, using the reaction names
+  as rate-constant symbols by default.
+\item Pick a candidate RPA species $x_i$ and an auxiliary species
+  $x_j$. For Balancer modules the natural choice of $x_j$ is the
+  diverter; for Opposer modules it is an opposer.
+\item Compute the Gr\"obner basis of the ideal under lex ordering
+  with all variables except $\{x_i, x_j\}$ listed first. Inspect each
+  basis element in $\mathbb{R}[x_i, x_j]$: if any factors as
+  $g(x_i, x_j)(x_i - c)$ with $c \ne 0$ and $c$ independent of $x_j$,
+  RPA in $x_i$ is certified with setpoint $c$.
+\end{enumerate}
+
+The \verb|scan_rpa_species| helper tries every species as the
+RPA-capable candidate and every other species as the auxiliary,
+returning the first positive verdict per candidate.
+
+\subsection{Validation on a deficiency-2 antithetic controller}
+
+The decisive example is the antithetic integral controller of
+\citet{briat2016antithetic}:
+\begin{align*}
+Z_1 &\xrightarrow{k} Z_1 + X, & X &\xrightarrow{\gamma} \emptyset, \\
+\emptyset &\xrightarrow{\mu} Z_1, & X &\xrightarrow{\theta} X + Z_2, \\
+Z_1 + Z_2 &\xrightarrow{\eta} \emptyset.
+\end{align*}
+This network has $n = 6$ complexes, $\ell = 4$ linkage classes,
+rank $s = 0$ on the conservation-restricted state space (rank 3
+on the full state space), and deficiency $\delta = 2$. The
+Shinar-Feinberg theorem does not apply. The Araujo-Liotta algorithm
+returns
+$\rho = \theta \cdot (X - \mu/\theta)$, with setpoint $c = \mu/\theta$.
+With $\mu = 2$, $\theta = 1$, the predicted $X^* = 2$. Deterministic
+simulation across a $5 \times 5$ grid of perturbations in the
+susceptible "plant" rates $(k, \gamma)$, spanning a factor of 16 in
+each, returns $X^*$ in the interval $[1.999993, 2.000000]$ -- locked
+at the predicted setpoint to 6 digits. This is the headline result
+the Araujo-Liotta method certifies that the earlier tests cannot.
+
+\subsection{Computational complexity}
+
+Buchberger's algorithm for Gr\"obner-basis computation is
+doubly-exponential in the worst case. Araujo and Liotta prove that
+for RPA-capable networks specifically, the almost-linear structure
+of $\rho$ allows the elimination to terminate in polynomial time, but
+this is not enforced by the implementation. For 8+ species networks
+with all symbolic rates, the computation can take minutes; using
+small concrete rate constants together with a judicious auxiliary
+species choice (a diverter or an opposer, per the paper's guidance)
+usually keeps the runtime in seconds.
+
+\subsection{Comparison with Shinar-Feinberg and Gupta-Khammash}
+
+The three RPA tests now in the toolkit are complementary:
+
+\begin{tabular}{lll}
+\hline
+test & applicable to & setpoint? \\
+\hline
+Shinar-Feinberg & deficiency 1 with single-species complex pair & implicit \\
+Gupta-Khammash maxRPA & networks with specific reaction-pair pattern & $\theta_1/\theta_2$ \\
+Araujo-Liotta & any deficiency, any topology & general rational \\
+\hline
+\end{tabular}
+
+On the AIF controller (deficiency 1) all three agree: Shinar-Feinberg
+detects ACR via the single-species complex pair, Gupta-Khammash
+returns the maxRPA setpoint $\theta_1/\theta_2$, and Araujo-Liotta
+returns the same setpoint via the Gr\"obner basis. On the
+deficiency-2 antithetic network only Araujo-Liotta applies.
+
+% ======================================================================
 \section{Implementation Notes}
 \label{sec:impl}
 
@@ -906,6 +1346,165 @@ distribution mitigates the bias. Corner states such as $(0,0)$ can
 cause percent-level errors in the marginal means for skewed
 distributions; the gene-expression example uses
 $\vect{x}_\ell = (100,2000)$ for this reason.
+
+% ======================================================================
+\section{Irreducibility Analysis}
+\label{sec:irreducibility}
+
+A continuous-time Markov chain on a state-space $E$ has a unique
+stationary distribution only if $E$ is \emph{irreducible}: every state is
+reachable from every other in finite time with positive probability.
+\citet{gupta2015scalable} reduce the search for irreducible state-spaces
+to elementary integer linear algebra and linear programming, implemented
+in \texttt{cme\_toolkit.irreducibility}.
+
+\subsection{Absorbing states and cascades}
+
+A state $\vect{x}$ is \emph{absorbing} when every reaction is disabled,
+i.e.\ for each reaction $k$ there is a species $i$ with
+$x_i < \nu^-_{ik}$. The function \verb|find_absorbing_states| enumerates
+the (finitely many) absorbing boxes and reports whether the set is empty,
+finite, or unbounded. The network is \emph{birth-exhaustive} if every
+species can be produced by a cascade of reactions starting from the empty
+state $\vect{0}$, where the $l$-th birth cascade adds those species
+produced by a reaction whose reactants already lie in the reached set
+(\verb|is_birth_exhaustive|). \emph{Death-exhaustivity} is birth-
+exhaustivity of the inverse network (reactants and products swapped).
+
+\subsection{Lattice condition and the main theorem}
+
+For the orthant $\N_0^d$ to be irreducible the columns of the
+stoichiometry matrix $\mat{S}$ must generate the full integer lattice
+$\Z^d$ under non-negative combinations,
+$-\N_0^d \subset \mathrm{Colspan}_{\N_0}(\mat{S})$, checked through a
+modified Hermite normal form of $-\mat{S}^\top$. Gupta and Khammash's
+Theorem~4.6 states that a network with \emph{no} conservation relations
+that is birth- and death-exhaustive and satisfies the lattice condition
+has $\N_0^d$ as its \emph{unique} irreducible state-space.
+
+\subsection{Conservation laws and bounded species}
+
+When $\mat{S}$ has a non-trivial left nullspace, the conserved quantities
+$\mat{\Gamma}^\top \vect{X}(t) = \vect{c}$ confine the dynamics to a
+class $E_0 = \{\vect{x} : \mat{\Gamma}^\top \vect{x} = \vect{c}\}$, and
+the orthant is no longer irreducible. A species lying in the support of a
+non-negative conservation relation is \emph{bounded}; \verb|bounded_species|
+detects these via the linear program~(5.47) of the paper. The top-level
+\verb|analyze_irreducibility| returns an \verb|IrreducibilityResult| whose
+\verb|.summary()| reports the verdict.
+
+% ======================================================================
+\section{Foster-Lyapunov Ergodicity}
+\label{sec:ergodicity}
+
+\citet{gupta2014scalable} establish exponential ergodicity of a
+stochastic reaction network by exhibiting a linear Foster-Lyapunov
+function $V(\vect{x}) = \langle \vect{v}, \vect{x}\rangle$ with a positive
+weight $\vect{v}$. The module \texttt{cme\_toolkit.foster\_lyapunov}
+implements the construction and its uncertainty-aware refinements.
+
+\subsection{Characteristic matrix}
+
+Collecting the generator's action on $V$ by polynomial degree gives, for
+a unimolecular network,
+\begin{equation}
+  \mathcal{A} V(\vect{x}) = \sum_k \lambda_k(\vect{x})
+  \langle \vect{v}, \vect{\zeta}_k\rangle
+  = \vect{x}^\top \mat{A}\vect{v} + \vect{b}^\top \vect{v},
+\end{equation}
+where $\mat{A}$ is the \emph{characteristic matrix} (built by
+\verb|characteristic_matrix|): for an order-one reaction with reactant
+species $j$ and stoichiometry $\vect{\zeta}_k$, row $j$ of $\mat{A}$
+receives $c_k \vect{\zeta}_k$. Proposition~7 then states that the chain
+is exponentially ergodic, with all moments bounded and globally
+converging, if and only if $\mat{A}$ is Hurwitz, equivalently if there
+exists $\vect{v} > 0$ with $\mat{A}\vect{v} < 0$ (a linear program). The
+asymptotic first-moment bound is
+$\E[\langle \vect{v}, \vect{X}\rangle] \le c_1/c_2$ with
+$c_1 = \vect{b}^\top \vect{v}$ and
+$c_2 = \min_i (-(\mat{A}\vect{v})_i / v_i)$, returned as
+\verb|moment_bound| and \verb|decay_rate|.
+
+\subsection{Bimolecular networks}
+
+For bimolecular networks the action gains a quadratic term
+$\vect{x}^\top \mat{M}(\vect{v})\vect{x}$. Ergodicity follows from either
+(i) a weight in the cone
+$\mathcal{N}_q = \{\vect{v} > 0 : \vect{v}^\top \mat{S}_q = 0\}$ that
+annihilates the quadratic part with $\mat{A}\vect{v} < 0$ (an LP,
+Proposition~10), or (ii) $\mat{A}\vect{v} < 0$ together with
+$\mat{M}(\vect{v}) \preceq 0$ (Proposition~11), which is a semidefinite
+program. The copositivity of the drift on the non-negative orthant can be
+relaxed to the SDP-plus-nonnegative decomposition
+$-\mat{M}(\vect{v}) = \mat{P} + \mat{N}$ with $\mat{P} \succeq 0$ and
+$\mat{N} \ge 0$ entrywise. The three convex backends (cvxpy, a
+scipy eigenvalue cutting-plane fallback, and an LP-only tier) live in
+\texttt{cme\_toolkit.\_convex} and are selected automatically.
+
+\subsection{Robust, interval, sign, and structural ergodicity}
+
+When the rate constants are uncertain, \citet{briat2021ergodicity} show
+that interval ergodicity over $\{\mat{A} : \mat{A}^- \le \mat{A} \le
+\mat{A}^+\}$ reduces to Hurwitz-stability of the upper-bound matrix
+$\mat{A}^+$ (\verb|test_interval_ergodicity|), robust ergodicity over a
+parameter box is certified at the box's worst vertex
+(\verb|test_robust_ergodicity|), and for networks free of conversion and
+autocatalytic reactions, structural ergodicity coincides with sign
+ergodicity of the characteristic sign pattern
+(\verb|test_sign_ergodicity|, \verb|test_structural_ergodicity|).
+
+% ======================================================================
+\section{Deterministic Analysis}
+\label{sec:deterministic}
+
+For large copy numbers the network is described by the deterministic
+reaction-rate equation $d\vect{x}/dt = \mat{S}\,\vect{r}(\vect{x})$ with
+continuous mass-action rates $r_k(\vect{x}) = c_k \prod_i
+x_i^{\nu^-_{ik}}$ (plain powers, in contrast to the stochastic falling
+factorials). The module \texttt{cme\_toolkit.deterministic} integrates
+this ODE (\verb|simulate_deterministic|), locates equilibria by damped,
+stoichiometry-projected Newton iteration from multiple starts
+(\verb|steady_states|), and classifies each equilibrium by the Jacobian
+spectrum restricted to the stoichiometric subspace
+(\verb|local_stability|). A quadratic Lyapunov certificate is obtained by
+solving the continuous Lyapunov equation $\mat{J}_r^\top \mat{P} +
+\mat{P}\mat{J}_r = -\mat{I}$ and testing $\mat{P} \succ 0$
+(\verb|lyapunov_stability|). The Schl\"ogl model recovers the textbook
+bistable signature: two stable steady states separated by an unstable
+one.
+
+% ======================================================================
+\section{Robust Lyapunov Functions}
+\label{sec:rlf}
+
+\citet{alradhawi2020computational} certify that a network is
+\emph{structurally attractive}, incapable of multistability,
+oscillation, or chaos for \emph{any} monotone kinetics, by constructing a
+Robust Lyapunov Function (RLF). In reaction-rate coordinates
+$\vect{r} = R(\vect{x})$ the dynamics obey $\dot{\vect{r}} =
+(\partial R/\partial \vect{x})\mat{\Gamma}\vect{r}$, and this matrix lies
+in the convex cone generated by the rank-one extremals
+\begin{equation}
+  \mat{Q}_\ell = \vect{e}_{j_\ell}\,\vect{\gamma}_{i_\ell}^\top
+  \in \R^{\nu\times\nu}, \qquad (j_\ell, i_\ell) \in P,
+\end{equation}
+one per reaction-reactant pair, where $\vect{\gamma}_i$ is the $i$-th row
+of $\mat{\Gamma}$ (\verb|rank_one_extremals|). A common Lyapunov function
+for the linear systems $\dot{\vect{r}} = \mat{Q}_\ell \vect{r}$ is an RLF.
+
+The convex piecewise-linear ansatz $V(\vect{x}) = \max_k
+\langle \vect{c}_k, R(\vect{x})\rangle$ is built by the iterative
+algorithm of Theorem~3 (\verb|construct_pwl_rlf_iterative|): starting
+from $\mat{C} = \mat{\Gamma}$ and $\vect{c}_0 = \vect{0}$, each active
+reaction $R_j$ in a row $\vect{c}_k$ and each of its reactants $X_i$
+generates $\vect{c}^* = \vect{c}_k + \operatorname{sgn}(c_{kj})
+\vect{\gamma}_i$, appended if new; successful termination proves the RLF
+exists. The construction is checked by \verb|verify_rlf|, which solves a
+Lyapunov-decrease LP $\max \vect{c}_k^\top \mat{Q}_\ell \vect{r}$ over
+each active region and extremal. The graphical Max-Min characterisation
+of $M$-networks (Theorem~4) is screened by \verb|is_M_network| using
+networkx, and \verb|analyze_rlf| reports the overall structural verdict.
+
 
 % ======================================================================
 \bibliographystyle{plainnat}

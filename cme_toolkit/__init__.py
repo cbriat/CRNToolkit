@@ -23,6 +23,43 @@ moments      Moment-closure solvers (mean-field, normal, lognormal,
              Poisson, derivative-matching).
 phasetype    Phase-type distributions and the Briat-Khammash (2018)
              reaction-network construction for PH-distributed delays.
+irreducibility
+             Irreducible state-space analysis (Gupta and Khammash 2015).
+foster_lyapunov
+             Stochastic ergodicity via linear Foster-Lyapunov functions
+             (Gupta, Briat and Khammash 2014) with interval / robust /
+             sign / structural variants (Briat and Khammash 2021).
+deterministic
+             Deterministic reaction-rate-equation simulation, steady
+             states, and Jacobian / Lyapunov stability.
+rlf          Robust Lyapunov Functions and structural attractivity
+             (Al-Radhawi, Angeli and Sontag 2020).
+visualization
+             Reusable plot helpers: 3D waterfall for distributions over
+             time, 2D heatmap of a joint with marginals on the sides.
+sbml         SBML Level 3 import and export (requires the optional
+             libsbml dependency).
+crn_structure
+             CRN structural analysis: complexes, linkage classes,
+             deficiency, Deficiency Zero / One Theorem verdicts
+             (Feinberg).
+crn_properties
+             Structural predicates: weak reversibility, reversibility,
+             consistency, complex balance (Horn-Jackson + algebraic),
+             detailed balance (Wegscheider), endotactic / strongly
+             endotactic (Gopalkrishnan-Miller-Shiu), the
+             deficiency_report audit, and reaction-graph plot.
+acr          Absolute Concentration Robustness: Shinar-Feinberg test,
+             Karp-Millan-Salaria-Shiu structural extension, and the
+             Cappelletti-Gupta-Khammash linear integrator construction.
+rpa          Robust Perfect Adaptation: Gupta-Khammash maxRPA test
+             (deterministic and stochastic) and integrator extraction.
+adaptation   Unified analyze_adaptation cascade.
+araujo_liotta
+             Araujo-Liotta (Nat. Commun. 2023) Grobner-basis
+             elimination for RPA polynomial extraction; detects
+             adaptation in networks of arbitrary deficiency where
+             Shinar-Feinberg and Gupta-Khammash do not apply.
 
 Quick start
 -----------
@@ -41,7 +78,14 @@ from .statespace import (
     TrapezoidalStateSpace,
 )
 from .operator import Boundary, build_generator, outflow_rate
-from .fsp import FSPResult, expected_value, marginals, solve_fsp
+from .fsp import (
+    FSPResult,
+    FSPTimeseriesResult,
+    expected_value,
+    marginals,
+    solve_fsp,
+    solve_fsp_timeseries,
+)
 from .sfsp import SFSPResult, solve_sfsp, stationary_distribution
 from .tensor import TensorOperator, solve_fsp_tensor
 from .ssa import (
@@ -63,6 +107,106 @@ from .phasetype import (
     PhaseType,
     augment_with_phase_delays,
 )
+from .irreducibility import (
+    AbsorbingStates,
+    ConservationAnalysis,
+    IrreducibilityResult,
+    analyze_irreducibility,
+    bounded_species,
+    conservation_laws,
+    find_absorbing_states,
+    is_birth_exhaustive,
+    is_death_exhaustive,
+)
+from .foster_lyapunov import (
+    CharacteristicData,
+    ErgodicityResult,
+    characteristic_matrix,
+    sign_pattern_matrix,
+    test_ergodicity,
+    test_interval_ergodicity,
+    test_robust_ergodicity,
+    test_sign_ergodicity,
+    test_structural_ergodicity,
+)
+from .deterministic import (
+    DeterministicTrajectory,
+    SteadyState,
+    StabilityResult,
+    jacobian,
+    local_stability,
+    lyapunov_stability,
+    rre_rates,
+    rre_rhs,
+    simulate_deterministic,
+    steady_states,
+)
+from .rlf import (
+    Extremals,
+    MNetworkResult,
+    RLFAnalysis,
+    RLFResult,
+    analyze_rlf,
+    construct_pwl_rlf_iterative,
+    is_M_network,
+    maxmin_rlf,
+    rank_one_extremals,
+    verify_rlf,
+)
+from .visualization import (
+    plot_distribution_waterfall,
+    plot_joint_heatmap,
+)
+from .sbml import (
+    SBMLNotInstalled,
+    from_sbml_string,
+    read_sbml,
+    to_sbml_string,
+    write_sbml,
+)
+from .crn_structure import (
+    CRNStructure,
+    crn_structure,
+)
+from .crn_properties import (
+    DeficiencyReport,
+    complex_balance_certificate,
+    deficiency_report,
+    is_complex_balanced,
+    is_consistent,
+    is_detailed_balanced,
+    is_endotactic,
+    is_reversible,
+    is_strongly_endotactic,
+    is_weakly_reversible,
+    linkage_class_deficiencies,
+    plot_reaction_graph,
+)
+from .acr import (
+    ACRIntegrator,
+    ACRResult,
+    construct_acr_integrator,
+    test_acr,
+    test_kms_structural_acr,
+    test_shinar_feinberg_acr,
+)
+from .rpa import (
+    RPAIntegrator,
+    RPAResult,
+    construct_rpa_integrator,
+    test_rpa,
+)
+from .adaptation import (
+    AdaptationAnalysis,
+    analyze_adaptation,
+)
+from .araujo_liotta import (
+    RPAPolynomialResult,
+    compute_rpa_polynomial,
+    extract_setpoint,
+    rre_symbolic,
+    scan_rpa_species,
+)
 
 __all__ = [
     # Core
@@ -76,9 +220,11 @@ __all__ = [
     "outflow_rate",
     # FSP
     "FSPResult",
+    "FSPTimeseriesResult",
     "expected_value",
     "marginals",
     "solve_fsp",
+    "solve_fsp_timeseries",
     # sFSP
     "SFSPResult",
     "solve_sfsp",
@@ -102,6 +248,94 @@ __all__ = [
     # Phase-type
     "PhaseType",
     "augment_with_phase_delays",
+    # Irreducibility (Gupta-Khammash 2015)
+    "AbsorbingStates",
+    "ConservationAnalysis",
+    "IrreducibilityResult",
+    "analyze_irreducibility",
+    "bounded_species",
+    "conservation_laws",
+    "find_absorbing_states",
+    "is_birth_exhaustive",
+    "is_death_exhaustive",
+    # Foster-Lyapunov ergodicity (Gupta-Briat-Khammash, Briat-Khammash)
+    "CharacteristicData",
+    "ErgodicityResult",
+    "characteristic_matrix",
+    "sign_pattern_matrix",
+    "test_ergodicity",
+    "test_interval_ergodicity",
+    "test_robust_ergodicity",
+    "test_sign_ergodicity",
+    "test_structural_ergodicity",
+    # Deterministic analysis
+    "DeterministicTrajectory",
+    "SteadyState",
+    "StabilityResult",
+    "jacobian",
+    "local_stability",
+    "lyapunov_stability",
+    "rre_rates",
+    "rre_rhs",
+    "simulate_deterministic",
+    "steady_states",
+    # Robust Lyapunov Functions (Al-Radhawi-Angeli-Sontag 2020)
+    "Extremals",
+    "MNetworkResult",
+    "RLFAnalysis",
+    "RLFResult",
+    "analyze_rlf",
+    "construct_pwl_rlf_iterative",
+    "is_M_network",
+    "maxmin_rlf",
+    "rank_one_extremals",
+    "verify_rlf",
+    # Visualization
+    "plot_distribution_waterfall",
+    "plot_joint_heatmap",
+    # SBML I/O
+    "SBMLNotInstalled",
+    "from_sbml_string",
+    "read_sbml",
+    "to_sbml_string",
+    "write_sbml",
+    # CRN structure (Feinberg)
+    "CRNStructure",
+    "crn_structure",
+    # CRN properties (predicates and plot)
+    "DeficiencyReport",
+    "complex_balance_certificate",
+    "deficiency_report",
+    "is_complex_balanced",
+    "is_consistent",
+    "is_detailed_balanced",
+    "is_endotactic",
+    "is_reversible",
+    "is_strongly_endotactic",
+    "is_weakly_reversible",
+    "linkage_class_deficiencies",
+    "plot_reaction_graph",
+    # ACR (Shinar-Feinberg, Cappelletti-Gupta-Khammash)
+    "ACRIntegrator",
+    "ACRResult",
+    "construct_acr_integrator",
+    "test_acr",
+    "test_kms_structural_acr",
+    "test_shinar_feinberg_acr",
+    # maxRPA (Gupta-Khammash)
+    "RPAIntegrator",
+    "RPAResult",
+    "construct_rpa_integrator",
+    "test_rpa",
+    # Unified entry point
+    "AdaptationAnalysis",
+    "analyze_adaptation",
+    # Araujo-Liotta Grobner-basis RPA polynomial
+    "RPAPolynomialResult",
+    "compute_rpa_polynomial",
+    "extract_setpoint",
+    "rre_symbolic",
+    "scan_rpa_species",
 ]
 
-__version__ = "0.2.0"
+__version__ = "0.7.0"

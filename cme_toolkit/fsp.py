@@ -162,6 +162,150 @@ def solve_fsp(
             )
 
 
+def solve_fsp_timeseries(
+    network: ReactionNetwork,
+    initial_state: np.ndarray,
+    times: np.ndarray,
+    tolerance: float = 1e-6,
+    initial_shape: tuple | None = None,
+    max_shape: tuple | None = None,
+    expansion_factor: float = 1.5,
+    expansion_step: int | None = None,
+    verbose: bool = False,
+) -> "FSPTimeseriesResult":
+    """Solve the CME on a rectangular truncation and return the
+    distribution at every requested time point.
+
+    Behaviour matches :func:`solve_fsp`, but the certified error bound is
+    enforced at the *last* time point in ``times`` (the bound at earlier
+    times is no larger since the absorbing leak is monotone increasing).
+    Intermediate distributions are produced by ``expm_multiply`` over a
+    uniform grid that includes all requested times.
+
+    Parameters
+    ----------
+    times : array-like
+        Strictly increasing time points at which to record the
+        distribution. ``times[0]`` may be ``0.0`` (delta on
+        ``initial_state``) or positive.
+
+    Returns
+    -------
+    FSPTimeseriesResult with ``P`` of shape ``(len(times), N)``.
+    """
+    initial_state = np.asarray(initial_state, dtype=np.int64)
+    times = np.asarray(times, dtype=float)
+    if times.ndim != 1 or len(times) < 2:
+        raise ValueError("times must be a 1-D array with >= 2 entries.")
+    if np.any(np.diff(times) <= 0):
+        raise ValueError("times must be strictly increasing.")
+    if times[0] < 0:
+        raise ValueError("times[0] must be >= 0.")
+    d = network.num_species
+    if initial_state.shape != (d,):
+        raise ValueError(
+            f"initial_state must have length {d}; got {initial_state.shape}.")
+
+    shape = list(initial_shape) if initial_shape is not None else [
+        max(int(2 * x), 4) for x in initial_state
+    ]
+    for k in range(d):
+        shape[k] = max(shape[k], int(initial_state[k]) + 1)
+    if max_shape is not None and len(max_shape) != d:
+        raise ValueError("max_shape must have length equal to num_species.")
+
+    t_final = float(times[-1])
+    expansions = 0
+    while True:
+        state_space = RectangularStateSpace(shape)
+        A = build_generator(network, state_space, boundary=Boundary.FSP)
+        p0 = np.zeros(state_space.size + 1)
+        p0[state_space.index(initial_state)] = 1.0
+
+        # Evaluate the distribution exactly at each requested time by
+        # walking the state with expm_multiply over the prefix gaps. The
+        # state at time t_k is exp(A * (t_k - t_{k-1})) applied to the
+        # state at t_{k-1}; with t_0 either 0 (delta_init) or t_0 > 0
+        # (apply expm_multiply once for the leading segment).
+        P_rows = np.empty((len(times), state_space.size + 1))
+        cur = p0.copy()
+        cur_t = 0.0
+        for k, t_k in enumerate(times):
+            dt = float(t_k - cur_t)
+            if dt > 0:
+                cur = spla.expm_multiply(A * dt, cur)
+                cur_t = float(t_k)
+            P_rows[k] = cur
+        leaked_final = float(P_rows[-1, -1])
+
+        if verbose:
+            print(f"[FSP-ts] expansion {expansions:>2}: shape={tuple(shape)}, "
+                  f"N={state_space.size}, leaked@t_final={leaked_final:.3e}")
+
+        if leaked_final < tolerance:
+            P = P_rows[:, :-1]                       # drop sink column
+            leaked = P_rows[:, -1].copy()
+            return FSPTimeseriesResult(
+                times=times, P=P, state_space=state_space,
+                leaked=leaked, expansions=expansions,
+                final_shape=tuple(shape),
+            )
+
+        expansions += 1
+        shape = _expand_shape(shape, expansion_factor, expansion_step,
+                              max_shape)
+        if max_shape is not None and tuple(shape) == tuple(max_shape):
+            state_space = RectangularStateSpace(shape)
+            A = build_generator(network, state_space, boundary=Boundary.FSP)
+            p0 = np.zeros(state_space.size + 1)
+            p0[state_space.index(initial_state)] = 1.0
+            P_rows = np.empty((len(times), state_space.size + 1))
+            cur = p0.copy()
+            cur_t = 0.0
+            for k, t_k in enumerate(times):
+                dt = float(t_k - cur_t)
+                if dt > 0:
+                    cur = spla.expm_multiply(A * dt, cur)
+                    cur_t = float(t_k)
+                P_rows[k] = cur
+            leaked_final = float(P_rows[-1, -1])
+            if leaked_final < tolerance:
+                P = P_rows[:, :-1]
+                leaked = P_rows[:, -1].copy()
+                return FSPTimeseriesResult(
+                    times=times, P=P, state_space=state_space,
+                    leaked=leaked, expansions=expansions + 1,
+                    final_shape=tuple(shape),
+                )
+            raise RuntimeError(
+                f"FSP tolerance {tolerance:g} not met at max_shape={max_shape};"
+                f" current leaked mass is {leaked_final:g}.")
+
+
+@dataclass
+class FSPTimeseriesResult:
+    """Result of :func:`solve_fsp_timeseries`.
+
+    Attributes
+    ----------
+    times : ndarray (n_times,)
+    P : ndarray (n_times, N)
+        Probability distribution over the truncated state-space at each
+        time. Each row sums to (close to) ``1 - leaked[t]``.
+    state_space : StateSpace
+    leaked : ndarray (n_times,)
+        FSP-sink mass at each time (certified error upper bound).
+    expansions : int
+    final_shape : tuple
+    """
+    times: np.ndarray
+    P: np.ndarray
+    state_space: StateSpace
+    leaked: np.ndarray
+    expansions: int
+    final_shape: tuple
+
+
 def _expand_shape(
     shape: list,
     factor: float,
