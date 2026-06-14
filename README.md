@@ -81,17 +81,22 @@ toolchains for analyzing its dynamics:
   arbitrary MathML) are imported as custom propensities. Optional
   extra `[sbml]`.
 * **Adaptation analysis** (`cme_toolkit.crn_structure`, `acr`, `rpa`,
-  `adaptation`, `araujo_liotta`): a cascade of structural properties.
-  CRN structure reports complexes, linkage classes, deficiency, and
-  the Feinberg Deficiency Zero / One Theorem verdicts. ACR detection
-  uses the Shinar-Feinberg (2010) theorem and a
-  Karp-Millan-Salaria-Shiu structural extension, with the
-  Cappelletti-Gupta-Khammash (2020) linear integrator construction.
-  maxRPA detection uses the Gupta-Khammash (2022) characterization in
-  both deterministic and stochastic settings, with integrator
-  extraction. **Araujo-Liotta (2023) Grobner-basis RPA polynomial
-  extraction** handles networks of arbitrary deficiency and topology
-  where the earlier tests cannot apply. The unified
+  `adaptation`, `araujo_liotta`, `buffering`): a cascade of
+  structural properties. CRN structure reports complexes, linkage
+  classes, deficiency, and the Feinberg Deficiency Zero / One
+  Theorem verdicts. ACR detection uses the Shinar-Feinberg (2010)
+  theorem and a Karp-Millan-Salaria-Shiu structural extension, with
+  the Cappelletti-Gupta-Khammash (2020) linear integrator
+  construction. maxRPA detection uses the Gupta-Khammash (2022)
+  characterization in both deterministic and stochastic settings,
+  with integrator extraction. The **Araujo-Liotta (2023)
+  Gröbner-basis** method extracts the RPA polynomial and the
+  symbolic setpoint in mass-action networks of arbitrary deficiency.
+  The **Hirono-Gupta-Khammash (2025) topological buffering
+  framework** and the **Hong-Moon-Hirono-Kim (2025) strong buffering
+  structures** identify all RPA properties using only the network
+  topology (no kinetic assumption), in polynomial time, plus the
+  canonical Schur-complement network reduction. The unified
   `analyze_adaptation` entry point reports the strongest established
   property.
 * **CRN structural and algebraic properties** (`cme_toolkit.crn_properties`):
@@ -283,6 +288,7 @@ cme_toolkit/
     rpa.py            maximal Robust Perfect Adaptation (Gupta-Khammash)
     adaptation.py     analyze_adaptation cascade
     araujo_liotta.py  Grobner-basis RPA polynomial extraction (any deficiency)
+    buffering.py      Hirono topological buffering structures + Hong-Moon-Hirono-Kim flux RPA + minimal form
     crn_properties.py Structural / algebraic predicates and report
     _convex.py        LP / SDP / copositive backend abstraction
   docs/
@@ -300,6 +306,7 @@ cme_toolkit/
     test_adaptation.py  CRN structure, ACR, maxRPA
     test_crn_properties.py  WR / reversibility / complex+detailed balance / endotactic
     test_araujo_liotta.py  Grobner-basis RPA polynomial extraction
+    test_buffering.py  Hirono buffering and Hong-Moon-Hirono-Kim flux RPA
   .github/workflows/  CI configuration
 ```
 
@@ -314,6 +321,7 @@ python3 tests/test_sbml.py
 python3 tests/test_adaptation.py
 python3 tests/test_crn_properties.py
 python3 tests/test_araujo_liotta.py
+python3 tests/test_buffering.py
 ```
 
 The full suite runs in roughly ten seconds.
@@ -373,6 +381,12 @@ The structural and stability analysis tools implement:
 16. Briat, C., Gupta, A. and Khammash, M.,
     *Antithetic integral feedback ensures robust perfect adaptation in noisy biomolecular networks*,
     Cell Systems **2**, 15-26 (2016).
+17. Hirono, Y., Gupta, A. and Khammash, M.,
+    *Rethinking Robust Adaptation: Characterization of Structural Mechanisms for Biochemical Network Robustness through Topological Invariants*,
+    PRX Life **3**, 013017 (2025).
+18. Hong, H., Moon, S., Hirono, Y. and Kim, J. K.,
+    *Topological criterion for robust perfect adaptation of reaction fluxes in biological networks*,
+    iScience **28**, 112394 (2025).
 
 Full citations are in [`docs/refs.bib`](docs/refs.bib).
 

@@ -5,6 +5,94 @@ All notable changes to `cme_toolkit` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0] - 2026-06-14
+
+### Added
+
+- `cme_toolkit.buffering` module implementing the kinetics-independent
+  topological RPA tests of Hirono, Gupta and Khammash (2025, *PRX
+  Life* 3:013017) and Hong, Moon, Hirono and Kim (2025, *iScience*
+  28:112394). These methods identify subnetworks where parameter
+  perturbations leave invariant either (i) concentrations and fluxes
+  outside the subnetwork (buffering structure) or (ii) ALL reaction
+  fluxes globally (strong buffering structure). They are purely
+  linear-algebraic, polynomial-time, and work for any choice of
+  kinetics, not just mass-action.
+  - `compute_influence_index(network, V_gamma, E_gamma)`: the
+    Hirono-Gupta-Khammash influence index $\lambda(\gamma) =
+    -|V_\gamma| + |E_\gamma| - \dim(\ker S)_{\mathrm{supp}\,\gamma}
+    + \dim P^0_\gamma(\mathrm{coker}\,S)$.
+  - `compute_flux_influence_index(network, V_gamma, E_gamma)`: the
+    Hong-Moon-Hirono-Kim flux influence index $\lambda_f(\gamma)$,
+    related by $\lambda_f = \lambda + \dim(\ker S)_{\mathrm{supp}\,\gamma}$.
+  - `is_output_complete`, `is_buffering_structure`,
+    `is_strong_buffering_structure`: structural predicates.
+  - `find_buffering_structure_for_reaction(network, reaction)`:
+    builds the smallest output-complete subnetwork containing a
+    given reaction by iterative output-completeness closure. Per
+    Theorem 5 of Hirono-Gupta-Khammash, this is always a buffering
+    structure.
+  - `enumerate_buffering_structures(network)`: returns all
+    per-reaction generators plus the maximal union. Since buffering
+    structures are closed under union and intersection, the lattice
+    of all buffering structures is determined by these generators.
+  - `enumerate_strong_buffering_structures(network)`: subset
+    restricted to $\lambda_f = 0$.
+  - `minimal_form(network)`: network reduction via the generalized
+    Schur complement $S' = S_{22} - S_{21} S_{11}^+ S_{12}$ of the
+    maximal strong buffering structure (Hong-Moon-Hirono-Kim
+    Theorem 2).
+  - `reconstruct_fluxes(reduced, r2)`: exact reconstruction of
+    original-network steady-state fluxes from those of the minimal
+    form via the isomorphism $\ker S' \to \ker S$.
+- `tests/test_buffering.py` with 23 checks covering: output
+  completeness structural test; influence index and flux influence
+  index recovering paper values exactly on Example 1 of
+  Hong-Moon-Hirono-Kim (4-species cycle); Example 3 with conserved
+  charge $\ell = x_{v_3} - x_{v_4}$; enumeration recovering paper's
+  generators $(\{v_1\}, \{e_2\})$, $(\{v_2\}, \{e_3\})$,
+  $(\{v_4\}, \{e_5\})$ and maximal $\gamma_7^*$; numerical flux RPA
+  validation via deterministic simulation (perturbation of $k_2$
+  inside $\gamma_7^*$ leaves all fluxes invariant to $10^{-10}$;
+  perturbation of $k_1$ outside changes fluxes proportionally);
+  Schur-complement minimal form $S' = [1, 0, -1]$ matching paper Eq.
+  15; full-network flux reconstruction from minimal form to
+  $5 \times 10^{-15}$.
+- New notebook `23_buffering.ipynb`: introduction to the
+  Hirono-Gupta-Khammash framework with the law of localization, the
+  output-completeness algorithm, enumeration on the 4-species cycle,
+  numerical validation of concentration RPA, comparison with the
+  Araujo-Liotta Gröbner method (Hirono is polynomial-time;
+  Araujo-Liotta is NP-hard worst case), and the conserved-charge
+  example.
+- New notebook `24_strong_buffering.ipynb`: the Hong-Moon-Hirono-Kim
+  flux influence index, numerical verification of global flux RPA
+  on the 4-species cycle (perturbing $k_2$ inside the maximal strong
+  buffering structure leaves all 6 fluxes invariant), the minimal
+  form via Schur complement (4 species, 6 reactions → 1 species, 3
+  reactions, S' = [1, 0, -1] matching paper Eq. 15), exact
+  reconstruction via the $\ker S' \to \ker S$ isomorphism to
+  $10^{-15}$, and a time-series demonstration showing flux
+  invariance during $k_2$ perturbation phase and flux change during
+  $k_1$ perturbation phase.
+- New manual section "Topological Buffering Structures" covering
+  definitions, theorems (Law of localization, Global flux RPA,
+  Reconstruction), the algorithm, validation results, and the
+  comparison table with Araujo-Liotta and Shinar-Feinberg.
+- Two new bibliography entries: Hirono-Gupta-Khammash (2025),
+  Hong-Moon-Hirono-Kim (2025).
+
+### Note on method choice
+
+The Hirono buffering test is now the recommended first-pass RPA test
+for most practical applications: it covers everything
+Shinar-Feinberg and Gupta-Khammash do, plus arbitrary deficiency, at
+linear-algebra cost, with no kinetic assumption. The Araujo-Liotta
+Gröbner method (introduced in v0.7.0) remains useful when the
+symbolic setpoint expression $c$ in terms of rate constants is
+needed; the topological methods identify *which* parameters are
+buffered but do not yield setpoint formulas.
+
 ## [0.7.0] - 2026-06-13
 
 ### Added

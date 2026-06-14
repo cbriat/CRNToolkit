@@ -1304,6 +1304,153 @@ returns the same setpoint via the Gr\"obner basis. On the
 deficiency-2 antithetic network only Araujo-Liotta applies.
 
 % ======================================================================
+\section{Topological Buffering Structures}
+\label{sec:buffering}
+
+The module \texttt{cme\_toolkit.buffering} implements two
+kinetics-independent topological RPA tests due to Hirono and
+collaborators:
+
+\begin{itemize}
+\item \citet{hirono2025rethinking}: **labeled buffering structures**
+  via the **influence index** $\lambda(\gamma)$. The result is RPA
+  of concentrations and fluxes \emph{outside} a subnetwork
+  $\gamma$.
+
+\item \citet{hong2025topological}: **strong buffering structures**
+  via the **flux influence index** $\lambda_f(\gamma)$. The result is
+  RPA of ALL reaction fluxes globally, plus a canonical network
+  reduction with exact flux reconstruction.
+\end{itemize}
+
+Both methods are linear-algebraic in the stoichiometric matrix $S$:
+no Gr\"obner basis, no symbolic computation, no kinetic assumption.
+The cost is polynomial in the number of species and reactions, and
+the verdict applies for any kinetics (mass-action, Michaelis-Menten,
+Hill, allosteric, anything).
+
+\subsection{Definitions}
+
+A subnetwork $\gamma = (V_\gamma, E_\gamma)$ is \emph{output-complete}
+if $E_\gamma$ contains every reaction whose reactants are all in
+$V_\gamma$. For an output-complete subnetwork, the
+\emph{influence index} is
+\begin{equation}
+\lambda(\gamma) = -|V_\gamma| + |E_\gamma|
+                   - \dim (\ker S)_{\mathrm{supp}\,\gamma}
+                   + \dim P^0_\gamma(\mathrm{coker}\,S),
+\end{equation}
+where $(\ker S)_{\mathrm{supp}\,\gamma}$ is the subspace of cycles
+of $S$ supported entirely within $E_\gamma$, and
+$P^0_\gamma(\mathrm{coker}\,S)$ is the projection of
+$\mathrm{coker}\,S$ onto the species in $V_\gamma$. The
+\emph{flux influence index} is
+\begin{equation}
+\lambda_f(\gamma) = -|V_\gamma| + |E_\gamma|
+                     + \dim P^0_\gamma(\mathrm{coker}\,S),
+\end{equation}
+and one has $\lambda_f = \lambda + \dim(\ker S)_{\mathrm{supp}\,\gamma}$.
+
+\subsection{Theorems}
+
+\textbf{Law of localization} (Hirono-Gupta-Khammash, Theorem 1). If
+$\gamma$ is output-complete with $\lambda(\gamma) = 0$, then
+perturbations of any rate constant of a reaction in $E_\gamma$, or
+any conserved quantity supported in $V_\gamma$, leave invariant
+every steady-state concentration outside $V_\gamma$ and every
+steady-state reaction flux outside $E_\gamma$. Such $\gamma$ is a
+\emph{buffering structure}.
+
+\textbf{Global flux RPA} (Hong-Moon-Hirono-Kim, Theorem 1). If
+$\gamma$ is output-complete with $\lambda_f(\gamma) = 0$, the same
+perturbations leave invariant every steady-state reaction flux in
+the \emph{entire} network. Such $\gamma$ is a \emph{strong buffering
+structure}.
+
+\textbf{Reconstruction} (Hong-Moon-Hirono-Kim, Theorem 2). Let
+$\gamma$ be the maximal strong buffering structure of $\Gamma$.
+Partition $S$ into
+$\begin{pmatrix} S_{11} & S_{12} \\ S_{21} & S_{22} \end{pmatrix}$
+according to inside/outside $\gamma$, and define the generalized
+Schur complement $S' = S_{22} - S_{21} S_{11}^+ S_{12}$ where
+$S_{11}^+$ is the Moore-Penrose pseudoinverse. The reduced network
+$\Gamma' = \Gamma/\gamma$ has stoichiometric matrix $S'$, and the
+steady-state fluxes of $\Gamma$ are reconstructed from those of
+$\Gamma'$ via the isomorphism
+$\ker S' \to \ker S$,
+$\boldsymbol{c}_2 \mapsto [-S_{11}^+ S_{12} \boldsymbol{c}_2;\,
+\boldsymbol{c}_2]$.
+
+\subsection{Algorithm}
+
+By Theorem 5 of Hirono-Gupta-Khammash, the smallest
+output-complete subnetwork containing a given reaction $e_B$ is
+guaranteed to be a buffering structure. The toolkit's
+\verb|find_buffering_structure_for_reaction| builds this subnetwork
+by iterative closure: seed with $e_B$ and its reactants, then
+repeatedly add every reaction whose reactants are already included
+until output-completeness is reached. The function
+\verb|enumerate_buffering_structures| does this for every reaction
+and returns the (deduplicated) list of generators plus the maximal
+union. Since buffering structures are closed under union and
+intersection, the generators determine the full lattice.
+
+\subsection{Validation}
+
+The toolkit reproduces the worked examples from
+\citet{hong2025topological} exactly:
+
+\begin{itemize}
+\item Example 1 (4-species linear cycle, 6 reactions): the three
+  generators $(\{v_1\}, \{e_2\})$, $(\{v_2\}, \{e_3\})$,
+  $(\{v_4\}, \{e_5\})$ are recovered, with maximal strong buffering
+  structure $\gamma_7^* = (\{v_1, v_2, v_4\}, \{e_2, e_3, e_5\})$
+  having $\lambda_f = 0$.
+
+\item Numerical confirmation of Theorem 1: perturbing $k_2$ inside
+  $\gamma_7^*$ over a 100-fold range leaves all six reaction fluxes
+  locked at baseline values to machine precision
+  ($< 10^{-10}$). Perturbing $k_1$ outside $\gamma_7^*$ changes
+  fluxes proportionally.
+
+\item The minimal form has $S' = [1, 0, -1]$ in the column order
+  $(e_1, e_4, e_6)$, matching paper Eq.\ 15 exactly.
+
+\item Reconstruction via Theorem 2 recovers the full network's
+  steady-state fluxes from those of the minimal form to within
+  $5 \times 10^{-15}$.
+
+\item Example 3 (with conserved charge $\ell = x_{v_3} - x_{v_4}$):
+  the subnetwork $\gamma_1^* = (\{v_3, v_4\}, \{e_5\})$ is correctly
+  identified as strong with $\lambda_f = 0$, the projection of the
+  conserved charge contributing the necessary $+1$ term.
+\end{itemize}
+
+\subsection{Comparison with the Araujo-Liotta method}
+
+The Hirono framework and the Araujo-Liotta Gr\"obner method
+(Section~\ref{sec:araujo-liotta}) are complementary:
+
+\begin{tabular}{lllc}
+\hline
+method & kinetics & cost & deficiency \\
+\hline
+Shinar-Feinberg & independent & linear & $= 1$ only \\
+Gupta-Khammash maxRPA & independent & linear & any (restricted pattern) \\
+Hirono buffering & independent & polynomial & any \\
+Araujo-Liotta & mass-action only & NP-hard worst case & any \\
+\hline
+\end{tabular}
+
+The Hirono buffering test is the right tool for most practical
+applications: it covers everything Shinar-Feinberg and
+Gupta-Khammash do, plus arbitrary deficiency, at linear-algebra
+cost, with no kinetic assumption. The Araujo-Liotta method remains
+useful when one needs the symbolic setpoint expression $c$ in terms
+of the rate constants, which the topological method does not
+provide.
+
+% ======================================================================
 \section{Implementation Notes}
 \label{sec:impl}
 

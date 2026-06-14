@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cme_toolkit"
-version = "0.7.0"
+version = "0.8.0"
 description = "Finite State Projection, SSA, moment closure, phase-type, structural and adaptation analysis tools, and SBML I/O for the Chemical Master Equation."
 readme = "README.md"
 requires-python = ">=3.9"

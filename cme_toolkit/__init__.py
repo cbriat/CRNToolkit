@@ -207,6 +207,19 @@ from .araujo_liotta import (
     rre_symbolic,
     scan_rpa_species,
 )
+from .buffering import (
+    BufferingStructure,
+    compute_influence_index,
+    compute_flux_influence_index,
+    is_output_complete,
+    is_buffering_structure,
+    is_strong_buffering_structure,
+    find_buffering_structure_for_reaction,
+    enumerate_buffering_structures,
+    enumerate_strong_buffering_structures,
+    minimal_form,
+    reconstruct_fluxes,
+)
 
 __all__ = [
     # Core
@@ -336,6 +349,18 @@ __all__ = [
     "extract_setpoint",
     "rre_symbolic",
     "scan_rpa_species",
+    # Hirono buffering structures and Hong-Moon-Hirono-Kim flux RPA
+    "BufferingStructure",
+    "compute_influence_index",
+    "compute_flux_influence_index",
+    "is_output_complete",
+    "is_buffering_structure",
+    "is_strong_buffering_structure",
+    "find_buffering_structure_for_reaction",
+    "enumerate_buffering_structures",
+    "enumerate_strong_buffering_structures",
+    "minimal_form",
+    "reconstruct_fluxes",
 ]
 
-__version__ = "0.7.0"
+__version__ = "0.8.0"
