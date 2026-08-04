@@ -169,6 +169,20 @@ def solve_sdp_feasibility(
     With the cvxpy backend this is a true SDP. With the scipy backend it
     uses an eigenvalue cutting-plane outer approximation. The LP backend
     raises :class:`BackendUnavailable`.
+
+    Notes
+    -----
+    ``psd_tol`` is a *numerical* acceptance tolerance, not a margin. The
+    scipy cutting-plane path accepts ``v`` once the smallest eigenvalue of
+    the symmetrised ``-M(v)`` is ``>= -psd_tol``, so a returned ``v`` may
+    leave ``M(v)`` indefinite by up to ``psd_tol`` in absolute terms
+    (default ``1e-7``, unscaled -- for matrices of large norm this is a
+    proportionally weaker guarantee). The check is performed on the true
+    ``eigh`` of the assembled matrix, never on the LP's outer
+    approximation, so the failure mode is a slightly-indefinite accept
+    rather than an unverified one. Callers needing a strict certificate
+    should pass ``psd_tol=0.0`` (which may prevent termination within
+    ``max_cuts``) or re-verify the returned ``v`` at their own tolerance.
     """
     backend = resolve_backend(backend)
     p = len(matrices)

@@ -10,15 +10,19 @@ This module implements:
 
 * The Shinar-Feinberg test (2010): for a deficiency-1 network admitting
   a positive steady state, if two non-terminal complexes differ only in
-  species ``S``, then ``S`` is ACR.
-* A structural extension based on Karp-Miller-Shiu (2012): a general
-  graph criterion that can detect ACR in cases the Shinar-Feinberg
-  deficiency-1 test misses.
+  species ``S``, then ``S`` is ACR. All three hypotheses are checked --
+  in particular the existence of a positive steady state is verified
+  numerically rather than assumed.
 * The Cappelletti-Gupta-Khammash (2020) integrator construction: for an
   ACR system satisfying the deficiency-1 hypothesis, an explicit linear
   *constrained integrator* ``phi(x) = <b, x>`` whose time derivative is
-  proportional to ``x_S - q*`` (the ACR deviation), recovered by
+  proportional to ``x_S^p - q^p`` (the ACR deviation), recovered by
   solving a small linear system over the complex/Laplacian matrices.
+
+``check_kms_structural_acr`` is retained as an inert, deprecated stub:
+the "graph + conservation" criterion it used to implement was unsound
+(a conserved species is the *opposite* of an ACR species) and was
+misattributed. See its docstring.
 
 References
 ----------
@@ -27,11 +31,13 @@ References
 * Cappelletti, Gupta and Khammash (2020), A hidden integral structure
   endows ACR systems with resilience to dynamical concentration
   disturbances, J. R. Soc. Interface 17:20200437.
-* Karp, Millan-Salaria and Shiu (2012), Complex-linear invariants of
-  biochemical networks.
+* Karp, Perez Millan, Dasgupta, Dickenstein and Shiu (2012),
+  Complex-linear invariants of biochemical networks, J. Theor. Biol.
+  311:130-138.
 """
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass, field
 from itertools import combinations
 
@@ -67,6 +73,12 @@ class ACRResult:
         The computed CRN structure (always provided).
     detail : str
         Human-readable explanation.
+    conditional_on : str
+        Non-empty when the verdict rests on a hypothesis that was *not*
+        verified. In that case ``is_acr`` is ``None``, never ``True``.
+    steady_state : ndarray or None
+        The positive steady state used to discharge the Shinar-Feinberg
+        existence hypothesis, when one was found.
     """
     is_acr: bool | None
     acr_species: list = field(default_factory=list)
@@ -74,6 +86,8 @@ class ACRResult:
     differing_complex_pairs: list = field(default_factory=list)
     structure: CRNStructure | None = None
     detail: str = ""
+    conditional_on: str = ""
+    steady_state: np.ndarray | None = None
 
     def summary(self) -> str:
         lines = ["ACR analysis",
@@ -83,6 +97,8 @@ class ACRResult:
             lines.append(f"  ACR species   : {self.acr_species}")
         if self.method:
             lines.append(f"  method        : {self.method}")
+        if self.conditional_on:
+            lines.append(f"  conditional on: {self.conditional_on}")
         if self.differing_complex_pairs and self.structure is not None:
             pairs = []
             for (i, j, _) in self.differing_complex_pairs:
@@ -157,15 +173,86 @@ def _nonterminal_pairs_differing_in_one_species(struct: CRNStructure):
     return out
 
 
-def test_shinar_feinberg_acr(network: ReactionNetwork) -> ACRResult:
+def _mass_action_flux(network: ReactionNetwork):
+    """Return ``v(x)``, the deterministic mass-action flux vector."""
+    nu_in = network.reactant_matrix.astype(float)          # (d, K)
+    rates = np.array([1.0 if r.rate_constant is None else float(r.rate_constant)
+                      for r in network.reactions], dtype=float)
+
+    def flux(x):
+        return rates * np.prod(np.power(x[:, None], nu_in), axis=0)
+    return flux
+
+
+def find_positive_steady_state(
+    network: ReactionNetwork,
+    n_starts: int = 40,
+    seed: int = 0,
+    tol: float = 1e-8,
+) -> np.ndarray | None:
+    """Search for a positive steady state ``x > 0`` with ``S v(x) = 0``.
+
+    The Shinar-Feinberg theorem assumes the mass-action system admits a
+    positive steady state; the conclusion is false without it. This
+    routine discharges that hypothesis numerically by minimising
+    ``||S v(x)||`` over ``x = exp(z)`` from many random starts.
+
+    Acceptance uses the *relative* residual ``||S v(x)|| / max_k v_k(x)``
+    so that the trivial degeneration ``x -> 0`` (where every flux, and
+    hence the residual, vanishes) is not mistaken for a steady state.
+
+    Returns the witness ``x`` or ``None`` if no positive steady state was
+    found. A ``None`` result is numerical evidence of non-existence, not
+    a proof, so callers must treat it as "not certified" rather than as
+    "no ACR".
+    """
+    if not network.is_mass_action:
+        return None
+    from scipy.optimize import least_squares
+    S = network.stoichiometry_matrix.astype(float)
+    d = network.num_species
+    flux = _mass_action_flux(network)
+    if S.size == 0:
+        return None
+
+    def resid(z):
+        return S @ flux(np.exp(z))
+
+    rng = np.random.default_rng(seed)
+    for trial in range(n_starts):
+        z0 = np.zeros(d) if trial == 0 else rng.uniform(-4.0, 4.0, size=d)
+        try:
+            sol = least_squares(resid, z0, bounds=(-9.0, 9.0), xtol=1e-14,
+                                ftol=1e-14, gtol=1e-14)
+        except Exception:                                  # pragma: no cover
+            continue
+        x = np.exp(sol.x)
+        v = flux(x)
+        scale = float(np.max(np.abs(v)))
+        if scale <= 0:
+            continue
+        if float(np.max(np.abs(S @ v))) / scale <= tol:
+            return x
+    return None
+
+
+def check_shinar_feinberg_acr(network: ReactionNetwork) -> ACRResult:
     """Test ACR via the Shinar-Feinberg theorem (deficiency 1).
 
-    The test requires the network to have deficiency 1 and to admit a
-    positive steady state. It returns the species certified ACR by
-    finding pairs of non-terminal complexes that differ in exactly one
-    species. Positive-steady-state existence is *not* verified
-    numerically here; the verdict is conditional on this hypothesis
-    (and will be cross-checked by ``analyze_adaptation``).
+    The theorem (Shinar and Feinberg 2010) has **three** hypotheses: the
+    network has deficiency 1, it *admits a positive steady state*, and
+    two non-terminal complexes differ in exactly one species ``S``. All
+    three are checked here. The existence hypothesis is genuinely load
+    bearing, not a formality: for ``A + B -> 2B``, ``B -> A``,
+    ``B -> 0`` the graph condition holds and the deficiency is 1, yet
+    the outflow ``B -> 0`` prevents any positive steady state and
+    ``A(inf)`` depends on the initial condition, so ACR fails.
+
+    Existence is discharged numerically by
+    :func:`find_positive_steady_state`. When no positive steady state is
+    found the result is ``is_acr=None`` with ``conditional_on`` set --
+    the theorem is simply not applicable, and no positive certificate is
+    issued on an unverified hypothesis.
     """
     struct = crn_structure(network)
     if struct.deficiency != 1:
@@ -183,76 +270,98 @@ def test_shinar_feinberg_acr(network: ReactionNetwork) -> ACRResult:
                    "species; Shinar-Feinberg theorem does not certify ACR.")
     species_indices = sorted({k for (_, _, k) in pairs})
     acr_species = [network.species[k] for k in species_indices]
+
+    x_ss = find_positive_steady_state(network)
+    if x_ss is None:
+        return ACRResult(
+            is_acr=None, acr_species=[],
+            method="Shinar-Feinberg (2010), deficiency 1 theorem",
+            differing_complex_pairs=pairs, structure=struct,
+            conditional_on="existence of a positive steady state",
+            detail="deficiency 1 and the non-terminal complex pair "
+                   f"condition hold for {acr_species}, but no positive "
+                   "steady state was found, so the Shinar-Feinberg "
+                   "hypothesis is unmet and ACR is NOT certified.")
     return ACRResult(
         is_acr=True, acr_species=acr_species,
         method="Shinar-Feinberg (2010), deficiency 1 theorem",
         differing_complex_pairs=pairs, structure=struct,
-        detail="ACR is conditional on the existence of a positive steady "
-               "state (Shinar-Feinberg Theorem hypothesis).")
+        steady_state=x_ss,
+        detail="deficiency 1, a positive steady state exists (witness "
+               f"x = {np.array2string(x_ss, precision=4)}), and a "
+               "non-terminal complex pair differs in exactly one species.")
+
+
+def test_shinar_feinberg_acr(*args, **kwargs):
+    """Deprecated alias for :func:`check_shinar_feinberg_acr`. Will be removed in a future release."""
+    warnings.warn(
+        "test_shinar_feinberg_acr is deprecated and will be removed in a "
+        "future release; use check_shinar_feinberg_acr instead. (It was "
+        "renamed because the test_ prefix makes pytest collect it as a "
+        "test.)",
+        DeprecationWarning, stacklevel=2,
+    )
+    return check_shinar_feinberg_acr(*args, **kwargs)
 
 
 # ---------------------------------------------------------------------------
-# Karp-Miller-Shiu structural ACR test
+# Withdrawn "graph + conservation" ACR criterion
 # ---------------------------------------------------------------------------
 
 
-def test_kms_structural_acr(network: ReactionNetwork) -> ACRResult:
-    """Structural ACR test extending Shinar-Feinberg (graph criterion).
+def check_kms_structural_acr(network: ReactionNetwork) -> ACRResult:
+    """**Withdrawn.** Always returns ``is_acr=None``; do not use.
 
-    Beyond the deficiency-1 Shinar-Feinberg test, ACR can sometimes be
-    detected via the *complex graph* by finding pairs of non-terminal
-    complexes that differ in exactly one species, *even when the
-    deficiency exceeds one*, provided certain additional conditions
-    hold (Karp et al. 2012, Joshi-Shiu 2017). The full KMS criterion
-    requires a rank check on the kinetic matrix that depends on rate
-    constants.
+    This function previously certified species ``S`` as ACR when (i) two
+    non-terminal complexes differed only in ``S`` and (ii) ``e_S^T S = 0``
+    (``S`` is conserved). That rule is **unsound, and in fact backwards**:
+    a conserved species takes a *different* value in every stoichiometric
+    compatibility class, which is precisely the negation of absolute
+    concentration robustness. For ``A + B -> A + C``, ``2A + B -> 2A + D``
+    the criterion certified the catalyst ``A``, whereas ``A(t) = A(0)``
+    is arbitrary.
 
-    The conservative check implemented here: a species ``S`` is
-    *structurally certified* ACR only if
+    The criterion was also misattributed. Karp, Perez Millan, Dasgupta,
+    Dickenstein and Shiu (2012) concerns *complex-linear invariants* of
+    steady-state ideals and contains no such graph-plus-conservation
+    rule; the criterion was not taken from that paper or any other.
 
-    1. there exist two non-terminal complexes differing only in species
-       ``S`` (the Shinar-Feinberg graph condition), and
-    2. the species lies in a conservation relation or in a 1-D
-       projection of the stoichiometric subspace consistent with ACR.
+    The name is retained (it is re-exported from ``cme_toolkit``) so that
+    existing imports keep working, but the test is now inert: it emits a
+    ``DeprecationWarning`` and never certifies ACR. Use
+    :func:`check_shinar_feinberg_acr` instead.
 
-    This is strictly weaker than the full Shinar-Feinberg test (which
-    additionally requires deficiency = 1) and may certify ACR in some
-    deficiency-2 networks that the canonical theorem misses. It will
-    not certify ACR in a generic deficiency-zero birth-death network.
+    References
+    ----------
+    * Karp, Perez Millan, Dasgupta, Dickenstein and Shiu (2012),
+      Complex-linear invariants of biochemical networks, J. Theor. Biol.
+      311:130-138.
     """
-    struct = crn_structure(network)
-    # Without the deficiency-1 hypothesis, the SF graph condition alone
-    # is necessary but not sufficient. We require *both* the graph
-    # condition AND a conservation-law condition that pins the species.
-    # Concretely: a species i is structurally ACR if (i) some pair of
-    # non-terminal complexes differs only in species i, and (ii) the
-    # row vector e_i^T lies in the left null space of S (i.e. the
-    # species is conserved). In that case x_i is constant in any
-    # trajectory, hence the same at every steady state.
-    S = network.stoichiometry_matrix.astype(float)
-    d = network.num_species
-    pairs = _nonterminal_pairs_differing_in_one_species(struct)
-    species_indices_with_graph_cond = sorted({k for (_, _, k) in pairs})
-    acr_species = []
-    cert_pairs = []
-    for i in species_indices_with_graph_cond:
-        # Test if e_i^T S == 0 (species i is conserved).
-        if np.allclose(np.eye(d)[i] @ S, 0.0, atol=1e-9):
-            acr_species.append(network.species[i])
-            cert_pairs.extend([(a, b, k) for (a, b, k) in pairs if k == i])
-    if acr_species:
-        return ACRResult(
-            is_acr=True, acr_species=acr_species, structure=struct,
-            method="Karp-Millan-Salaria-Shiu graph + conservation",
-            differing_complex_pairs=cert_pairs,
-            detail="non-terminal complex pair differs in a conserved "
-                   "species; ACR holds structurally because the species "
-                   "is invariant along every trajectory.")
+    warnings.warn(
+        "check_kms_structural_acr has been withdrawn: its criterion "
+        "(non-terminal complex pair + conserved species) is unsound -- a "
+        "conserved species is *not* ACR -- and was misattributed to Karp "
+        "et al. (2012). It now always returns is_acr=None. Use "
+        "check_shinar_feinberg_acr instead.",
+        DeprecationWarning, stacklevel=2)
     return ACRResult(
-        is_acr=None, structure=struct,
-        method="Karp-Millan-Salaria-Shiu graph + conservation",
-        detail="no non-terminal complex pair distinguishes a conserved "
-               "species; structural ACR not certified by this test.")
+        is_acr=None, structure=crn_structure(network),
+        method="withdrawn (unsound criterion; see docstring)",
+        detail="this test has been withdrawn because a conserved species "
+               "is the opposite of an ACR species; no ACR verdict is "
+               "issued. Use check_shinar_feinberg_acr.")
+
+
+def test_kms_structural_acr(*args, **kwargs):
+    """Deprecated alias for :func:`check_kms_structural_acr`. Will be removed in a future release."""
+    warnings.warn(
+        "test_kms_structural_acr is deprecated and will be removed in a "
+        "future release; use check_kms_structural_acr instead. (It was "
+        "renamed because the test_ prefix makes pytest collect it as a "
+        "test.)",
+        DeprecationWarning, stacklevel=2,
+    )
+    return check_kms_structural_acr(*args, **kwargs)
 
 
 # ---------------------------------------------------------------------------
@@ -288,7 +397,7 @@ def construct_acr_integrator(
     -------
     ACRIntegrator if the integrator exists, otherwise None.
     """
-    sf = test_shinar_feinberg_acr(network)
+    sf = check_shinar_feinberg_acr(network)
     if sf.is_acr is not True:
         return None
     struct = sf.structure
@@ -333,51 +442,78 @@ def construct_acr_integrator(
     K = Y @ A_k  # (d, n); column a is the net stoichiometric flux per
     # unit concentration on complex y_a.
 
-    # Cappelletti Theorem 4.1: we want b in R^d such that b^T K = v,
-    # where v has v[j] = 1, v[i] = -gamma_{d+1} (with gamma_{d+1} the
-    # ACR value), and 0 elsewhere on complexes outside the linkage
-    # class. Concretely we solve b^T (Y A) = e_j - (e_i scaled by an
-    # unknown) and accept any feasible b.
-    # We use the simpler concrete construction: solve b^T K = e_j - e_i
-    # on the columns indexed by the nonterminal complexes of the
-    # *linkage class* containing y_i, y_j; if rank-deficient, take any
-    # least-squares b. (For deficiency-1 networks this preimage always
-    # exists by Theorem 4.2.)
-    v = np.zeros(n)
-    v[j] = 1.0
-    v[i] = -1.0
-    # Solve K^T b = v (i.e. b^T K = v^T).
-    b, res, rank, _ = np.linalg.lstsq(K.T, v, rcond=None)
-    if not np.allclose(K.T @ b, v, atol=1e-7):
-        # Try without the i-component being -1; we just need a b that
-        # produces an integrator. Use the species-projection construction:
-        # b = e_{sp_idx} (Theorem 4.1's special case when gamma is unit
-        # axis-aligned).
-        b = np.zeros(d)
-        b[sp_idx] = 1.0
+    if p == 0:
+        return None
 
-    # Symbolic ACR value: q = (rate of complex y_i -> something) / (rate
-    # of complex y_j -> something) (the simplest form, Cappelletti
-    # Theorem 4.1 with gamma elementary). The general expression is
-    # q = ((sum of rates leaving y_j) / (sum of rates leaving y_i))^{1/p}.
-    out_i = -A_k[i, i]
-    out_j = -A_k[j, j]
-    if p != 0 and out_j > 0 and out_i > 0:
-        q_val = (out_i / out_j) ** (1.0 / p) if p > 0 else (out_j / out_i) ** (1.0 / -p)
-        q_expr = f"{q_val:.6g}  (= (rate({struct.complex_labels[i]}->..)/"
-        q_expr += f"rate({struct.complex_labels[j]}->..))^(1/{p}))"
+    # Cappelletti-Gupta-Khammash Theorem 4.1. We need b in R^d such that
+    # the row vector b^T K is supported on the two witness complexes
+    # {i, j} only, i.e.
+    #
+    #     (b^T K)_a = 0   for every complex a not in {i, j}.
+    #
+    # Then, writing alpha = (b^T K)_i and beta = (b^T K)_j and using
+    # y_j = y_i + p * e_S,
+    #
+    #     d/dt <b, x> = b^T K Psi(x) = alpha x^{y_i} + beta x^{y_j}
+    #                 = beta * x^{y_i} * (x_S^p - q^p),
+    #
+    # so the integrator zero and the ACR value are the *same* number,
+    #
+    #     q = (-alpha / beta)^{1/p},
+    #
+    # read directly off the steady-state relation between the two
+    # witness complexes' reactions. This replaces the earlier
+    # q = (out_i / out_j)^{1/p} formula built from the total outflows
+    # -A_k[i, i], -A_k[j, j], which is correct only when each witness
+    # complex has exactly one outgoing reaction and is otherwise wrong
+    # (e.g. it reports 4 instead of 3/2 when a second reaction leaves
+    # the complex).
+    others = [a for a in range(n) if a not in (i, j)]
+    if others:
+        from scipy.linalg import null_space
+        basis = null_space(K[:, others].T)      # b with (b^T K)_a = 0
     else:
-        q_expr = "(non-numeric; rate-constant ratio)"
+        basis = np.eye(d)
+    if basis.shape[1] == 0:
+        return None
+    # Pick the b in that space with the largest response on complex j.
+    responses = basis.T @ K[:, j]
+    pick = int(np.argmax(np.abs(responses)))
+    if abs(responses[pick]) <= 1e-12:
+        return None                             # no usable integrator
+    b = basis[:, pick]
+    b = b / np.max(np.abs(b))                   # scale-free normalisation
+
+    row = b @ K
+    alpha, beta = float(row[i]), float(row[j])
+    # Verify the support condition exactly rather than falling back to
+    # b = e_S (which would give an integrator whose zero matches neither
+    # the ACR value nor the dynamics).
+    check = np.zeros(n)
+    check[i], check[j] = alpha, beta
+    scale = max(1.0, float(np.max(np.abs(row))))
+    if not np.allclose(row, check, atol=1e-7 * scale):
+        return None
+    if beta == 0.0 or -alpha / beta <= 0.0:
+        return None
+
+    q_val = (-alpha / beta) ** (1.0 / p)
+    q_expr = (f"{q_val:.6g}  (= (-alpha/beta)^(1/{p}) with alpha={alpha:.6g}, "
+              f"beta={beta:.6g} the coefficients of b^T Y A_kappa on "
+              f"complexes {struct.complex_labels[i]} and "
+              f"{struct.complex_labels[j]})")
+    sp = network.species[sp_idx]
     return ACRIntegrator(
-        species=network.species[sp_idx],
+        species=sp,
         species_index=sp_idx,
         coefficients=b,
         acr_value_expression=q_expr,
         complex_i_index=i,
         complex_j_index=j,
-        detail=(f"phi(x) = <b, x>; the time derivative of phi along the "
-                f"deterministic dynamics is proportional to "
-                f"(x_{network.species[sp_idx]}^{p} - q^{p})."),
+        detail=(f"phi(x) = <b, x> with d/dt phi(x) = {beta:.6g} * "
+                f"x^({struct.complex_labels[i]}) * (x_{sp}^{p} - q^{p}); "
+                f"verified b^T Y A_kappa is supported on "
+                f"{{{struct.complex_labels[i]}, {struct.complex_labels[j]}}}."),
     )
 
 
@@ -386,20 +522,26 @@ def construct_acr_integrator(
 # ---------------------------------------------------------------------------
 
 
-def test_acr(network: ReactionNetwork) -> ACRResult:
-    """Run both ACR tests and return the strongest verdict.
+def check_acr(network: ReactionNetwork) -> ACRResult:
+    """Return the ACR verdict for ``network``.
 
-    First tries the Shinar-Feinberg deficiency-1 theorem; if
-    inconclusive, falls back to the Karp-Millan-Salaria-Shiu structural
-    test. The two tests are complementary: SF works on the complex
-    graph and catches "graph-detected" ACR; KMS works on the
-    stoichiometric matrix and catches "algebra-detected" ACR.
+    Only the Shinar-Feinberg deficiency-1 theorem is applied, with all
+    of its hypotheses checked (see :func:`check_shinar_feinberg_acr`).
+    The former "graph + conservation" fallback is no longer consulted
+    because its criterion was unsound; see
+    :func:`check_kms_structural_acr`.
+
+    A ``None`` verdict means "not certified by this test", not "no ACR".
     """
-    sf = test_shinar_feinberg_acr(network)
-    if sf.is_acr is True:
-        return sf
-    kms = test_kms_structural_acr(network)
-    if kms.is_acr is True:
-        return kms
-    # Return the SF result so the user sees the deficiency / structure.
-    return sf
+    return check_shinar_feinberg_acr(network)
+
+
+def test_acr(*args, **kwargs):
+    """Deprecated alias for :func:`check_acr`. Will be removed in a future release."""
+    warnings.warn(
+        "test_acr is deprecated and will be removed in a future release; "
+        "use check_acr instead. (It was renamed because the test_ prefix "
+        "makes pytest collect it as a test.)",
+        DeprecationWarning, stacklevel=2,
+    )
+    return check_acr(*args, **kwargs)

@@ -2,9 +2,10 @@
 Irreducibility analysis of stochastic reaction networks.
 
 Implements the scalable linear-algebra and linear-programming framework
-of Gupta and Khammash (2015), "A scalable method for finding irreducible
-state-spaces for stochastic models of biochemical reaction networks"
-(arXiv:1505.06594), for determining whether the non-negative orthant (or
+of Gupta and Khammash (2018), "Computational Identification of Irreducible
+State-Spaces for Stochastic Reaction Networks", *SIAM Journal on Applied
+Dynamical Systems* 17(2):1213--1266 (preprint arXiv:1505.06594), for
+determining whether the non-negative orthant (or
 a conservation class within it) is an irreducible state-space for the
 continuous-time Markov chain induced by a mass-action reaction network.
 
@@ -24,8 +25,11 @@ The key pieces, following the paper:
 
 * **Lattice condition** (eqs 4.40-4.43): ``N_0^d`` is irreducible only if
   the columns of the stoichiometry matrix generate the full integer
-  lattice ``Z^d`` under non-negative combinations. This is checked via a
-  modified Hermite normal form of ``-S^T`` (or ``S^T`` for the inverse).
+  lattice ``Z^d`` under non-negative *integer* combinations. This is
+  checked exactly, in two stages: the Hermite normal form of ``S`` over
+  ``Z`` decides whether ``Colspan_Z(S) = Z^d``, and a bounded MILP then
+  decides non-negativity. The condition may come back as ``None``
+  (undetermined) but never as a false positive.
 
 * **Theorem 4.6**: if the network has no conservation relations, is both
   birth- and death-exhaustive, and satisfies the lattice condition, then
@@ -52,39 +56,117 @@ from ._convex import solve_lp
 # ---------------------------------------------------------------------------
 
 
-def _hermite_generates_orthant(S: np.ndarray) -> bool:
-    """Check whether ``-N_0^d subset Colspan_{N_0}(S)`` via a modified
-    Hermite normal form of ``-S^T`` (Gupta-Khammash eq. 4.42).
+def _integer_lattice_spans_orthant(S: np.ndarray) -> bool:
+    """Exact test: does the **integer** column span of ``S`` contain
+    every ``-e_i``, i.e. is ``Colspan_Z(S) = Z^d``?
 
-    The admissible operation is adding a positive-integer multiple of one
-    row to another. We reduce ``M = -S^T`` (shape K x d) and succeed iff
-    for each column ``i`` there is a row whose leading nonzero entry is a
-    ``1`` in column ``i``. We approximate the integer reduction with a
-    rational row reduction that only uses non-negative combinations, which
-    is sufficient for the biologically common case of natural degradation.
+    This is the lattice part of Gupta-Khammash eq. (4.42) and is a
+    necessary condition for the non-negative integer span to contain
+    ``-N_0^d``. It is decided exactly with the Hermite normal form of
+    ``S`` over the integers: ``Colspan_Z(S) = Z^d`` iff the HNF of ``S``
+    is the ``d x d`` identity, equivalently iff ``S`` has rank ``d`` and
+    the gcd of its ``d x d`` minors is 1.
+
+    Example of a network this rejects and the LP relaxation does not:
+    ``0 -> 2X``, ``2X -> 0`` has ``S = [[2, -2]]`` whose integer span is
+    ``2Z``, so ``-1`` is unreachable and the parity of ``x`` is
+    conserved.
+    """
+    import sympy as sp
+    from sympy.matrices.normalforms import hermite_normal_form
+
+    d = S.shape[0]
+    M = sp.Matrix(np.rint(S).astype(int).tolist())
+    if M.cols == 0:
+        return False
+    if M.rank() < d:
+        return False
+    try:
+        H = hermite_normal_form(M)
+    except Exception:
+        # Fall back on the determinantal-divisor characterisation.
+        from itertools import combinations as _comb
+        from math import gcd
+        g = 0
+        for cols in _comb(range(M.cols), d):
+            g = gcd(g, int(M[:, list(cols)].det()))
+            if g == 1:
+                return True
+        return g == 1
+    return H.shape == (d, d) and H == sp.eye(d)
+
+
+def _nonneg_integer_combination_exists(
+    S: np.ndarray, target: np.ndarray, bound: int = 64,
+) -> bool | None:
+    """Is ``target`` a non-negative *integer* combination of the columns
+    of ``S``?
+
+    Solves the integer feasibility problem ``S y = target``,
+    ``y in {0, ..., bound}^K`` with a MILP. Returns ``True`` on a
+    certified solution, ``False`` if the *continuous* relaxation is
+    already infeasible (which rules out integer solutions of any size),
+    and ``None`` if only the bounded integer problem is infeasible --
+    a larger multiplier might still work, so no conclusion is drawn.
+    """
+    S = S.astype(float)
+    K = S.shape[1]
+    if K == 0:
+        return False
+    lp = solve_lp(c=None, A_eq=S, b_eq=target,
+                  bounds=[(0, None)] * K, backend="lp")
+    if not lp.feasible:
+        return False
+    try:
+        from scipy.optimize import milp, LinearConstraint, Bounds
+    except ImportError:
+        return None
+    res = milp(
+        c=np.zeros(K),
+        constraints=LinearConstraint(S, target, target),
+        integrality=np.ones(K),
+        bounds=Bounds(np.zeros(K), np.full(K, float(bound))),
+    )
+    if res.success:
+        return True
+    return None
+
+
+def _hermite_generates_orthant(S: np.ndarray) -> bool | None:
+    """Check whether ``-N_0^d subset Colspan_{N_0}(S)`` (Gupta-Khammash
+    eq. 4.42): for every species ``i``, is ``-e_i`` a **non-negative
+    integer** combination of the columns of the stoichiometry matrix?
+
+    The check has two exact stages.
+
+    1. *Lattice stage.* ``-e_i in Colspan_Z(S)`` for all ``i`` iff the
+       Hermite normal form of ``S`` is the identity
+       (:func:`_integer_lattice_spans_orthant`). Failure here is a
+       definite ``False``: no integer combination of any sign works, so
+       neither does a non-negative one.
+    2. *Conic stage.* For each ``i`` solve the bounded integer program
+       ``S y = -e_i``, ``y >= 0`` integer. Continuous infeasibility
+       gives ``False``; a certified integer solution gives ``True``.
+
+    Returns ``True`` when every species passes both stages, ``False`` on
+    a definite refutation, and ``None`` when the integer programs were
+    inconclusive within the multiplier bound. The integrality of the
+    solution is now verified rather than assumed: the LP relaxation
+    alone accepts fractional vertices and would, for example, wrongly
+    certify ``0 -> 2X, 2X -> 0`` via ``y = (0, 0.5)``.
     """
     d = S.shape[0]
-    # We use the simpler equivalent: -e_i is a non-negative integer
-    # combination of the columns of S for every i. A practical sufficient
-    # check (Remark 4.4): every species has a path of reactions ending in
-    # natural degradation, captured by solving an integer-feasibility
-    # relaxation. We test the LP relaxation: does there exist y >= 0 with
-    # S y = -e_i ? If the LP is feasible with all-integer vertex (it is,
-    # for totally-unimodular-like reaction matrices), we accept.
-    ok = True
+    if not _integer_lattice_spans_orthant(S):
+        return False
+    undetermined = False
     for i in range(d):
         target = -np.eye(d)[i]
-        # min 0 s.t. S y = target, y >= 0.
-        res = solve_lp(
-            c=None,
-            A_eq=S.astype(float), b_eq=target,
-            bounds=[(0, None)] * S.shape[1],
-            backend="lp",
-        )
-        if not res.feasible:
-            ok = False
-            break
-    return ok
+        ok = _nonneg_integer_combination_exists(S, target)
+        if ok is False:
+            return False
+        if ok is None:
+            undetermined = True
+    return None if undetermined else True
 
 
 def left_nullspace_basis(S: np.ndarray, tol: float = 1e-9) -> np.ndarray:
@@ -114,13 +196,21 @@ def _null_space(A: np.ndarray, tol: float = 1e-9) -> np.ndarray:
 
 @dataclass
 class AbsorbingStates:
-    """Description of the absorbing-state set of a network."""
-    is_empty: bool
-    is_finite: bool
+    """Description of the absorbing-state set of a network.
+
+    ``is_empty`` is ``None`` when the search was truncated and hence
+    inconclusive; callers must not read ``None`` as "no absorbing
+    states".
+    """
+    is_empty: bool | None
+    is_finite: bool | None
     states: list[tuple[int, ...]] = field(default_factory=list)
     note: str = ""
+    truncated: bool = False
 
     def __repr__(self) -> str:
+        if self.is_empty is None:
+            return "AbsorbingStates(undetermined, enumeration truncated)"
         if self.is_empty:
             return "AbsorbingStates(none)"
         if self.is_finite:
@@ -141,6 +231,11 @@ def find_absorbing_states(
     ``{0, ..., enumerate_bound}^d`` and also detect when the absorbing set
     is unbounded (infinite). For a network where every species is consumed
     by some reaction the absorbing set is finite.
+
+    If the candidate box exceeds 200000 states the enumeration is
+    abandoned and the result carries ``is_empty=None`` and
+    ``truncated=True``. An abandoned search says nothing about
+    emptiness and must not be read as "no absorbing states".
     """
     d = network.num_species
     nu_in = network.reactant_matrix  # (d, K)
@@ -178,11 +273,22 @@ def find_absorbing_states(
         if total > 200000:
             break
     truncated = total > 200000
-    if not truncated:
-        for combo in iproduct(*ranges):
-            x = np.array(combo, dtype=int)
-            if is_absorbing(x):
-                states.append(tuple(int(v) for v in x))
+    if truncated:
+        # The candidate box is too large to enumerate. We cannot claim
+        # the absorbing set is empty -- for instance a network of eight
+        # species whose only reactions are ``6 S_i -> 0`` has a box of
+        # 7^8 = 5.7M candidates and x = 0 is absorbing.
+        return AbsorbingStates(
+            None, None, truncated=True,
+            note=(f"absorbing-state enumeration truncated: the candidate "
+                  f"box has more than 200000 states ({d} species, "
+                  f"bounds {[len(r) - 1 for r in ranges]}). Emptiness of "
+                  "the absorbing set is UNDETERMINED."))
+
+    for combo in iproduct(*ranges):
+        x = np.array(combo, dtype=int)
+        if is_absorbing(x):
+            states.append(tuple(int(v) for v in x))
 
     if not states:
         return AbsorbingStates(True, True, note="no absorbing states")
@@ -329,7 +435,7 @@ class IrreducibilityResult:
     absorbing: AbsorbingStates
     birth_exhaustive: bool
     death_exhaustive: bool
-    lattice_condition: bool
+    lattice_condition: bool | None
     has_conservation_laws: bool
     conservation: ConservationAnalysis
     verdict: str
@@ -339,7 +445,7 @@ class IrreducibilityResult:
                 f"{self.orthant_irreducible}, verdict={self.verdict!r})")
 
     def summary(self) -> str:
-        lines = ["Irreducibility analysis (Gupta-Khammash 2015)",
+        lines = ["Irreducibility analysis (Gupta-Khammash 2018)",
                  "=" * 46,
                  f"  absorbing states     : {self.absorbing}",
                  f"  birth-exhaustive     : {self.birth_exhaustive}",
@@ -382,7 +488,15 @@ def analyze_irreducibility(
     lattice = _hermite_generates_orthant(S)
 
     orthant_irreducible: bool | None
-    if has_cons:
+    if absorbing.is_empty is None and not has_cons:
+        # The absorbing-state obstruction could not be evaluated, so no
+        # positive verdict is available regardless of the other tests.
+        orthant_irreducible = None
+        verdict = (
+            "Undetermined: the absorbing-state search was truncated, so "
+            "the absorbing-state obstruction of Theorem 4.6 could not be "
+            "checked. " + absorbing.note)
+    elif has_cons:
         orthant_irreducible = False
         if cons.bounded_species:
             verdict = (
@@ -396,12 +510,12 @@ def analyze_irreducibility(
                 "Network has conservation laws (with mixed-sign support); "
                 "N_0^d is not irreducible. Restrict to a conservation "
                 "class.")
-    elif not absorbing.is_empty:
+    elif absorbing.is_empty is False:
         orthant_irreducible = False
         verdict = (
             "Network has absorbing states; N_0^d is not irreducible. "
             "Each absorbing state is its own irreducible singleton class.")
-    elif birth and death and lattice:
+    elif birth and death and lattice is True:
         orthant_irreducible = True
         verdict = ("N_0^d is the unique irreducible state-space "
                    "(Theorem 4.6: birth- and death-exhaustive, lattice "
@@ -413,8 +527,10 @@ def analyze_irreducibility(
             missing.append("not birth-exhaustive")
         if not death:
             missing.append("not death-exhaustive")
-        if not lattice:
+        if lattice is False:
             missing.append("lattice condition fails")
+        elif lattice is None:
+            missing.append("lattice condition undetermined")
         verdict = ("Inconclusive by Theorem 4.6 (" + ", ".join(missing)
                    + "). The orthant may still be reducible; inspect the "
                    "cascade structure.")

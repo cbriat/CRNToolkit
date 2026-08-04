@@ -130,63 +130,43 @@ class MomentSystem:
         # Symbols for the species copy numbers.
         X = sp.symbols([f"X{i}" for i in range(d)], integer=False)
 
-        # Build symbolic propensities. Mass-action only: deduce reactants
-        # from the separable_factors that include the binomial pattern.
-        # If a reaction has no separable_factors, we reject it (unless the
-        # closure is mean_field, where we accept any propensity at the
-        # cost of an approximation: evaluate at means).
+        stoich = net.stoichiometry_matrix
+
+        # Build the symbolic propensities directly from the recorded
+        # mass-action data (``reactants`` and ``rate_constant``). Never
+        # reverse-engineer them by probing ``separable_factors``: that
+        # cannot see reactions whose order exceeds the probe range and
+        # depends on which factor happens to carry the rate constant.
         if self.closure != "mean_field" and any(
-            r.separable_factors is None for r in net.reactions
+            r.reactants is None or r.rate_constant is None
+            for r in net.reactions
         ):
             raise ValueError(
                 "Moment closure beyond mean_field requires mass-action "
-                "reactions (every reaction must have separable_factors). "
-                "Re-add reactions via add_mass_action, or use closure="
-                "'mean_field'."
+                "reactions (every reaction must record `reactants` and "
+                "`rate_constant`). Re-add reactions via add_mass_action, "
+                "or use closure='mean_field'."
             )
 
-        # Reconstruct each reaction's polynomial propensity in X.
         propensities_sym = []
+        # Reactions whose propensity is an opaque callable. Under the
+        # mean_field closure they are evaluated numerically at the
+        # current mean vector rather than dropped.
+        numeric_terms: list[tuple] = []
         for r, rxn in enumerate(net.reactions):
-            if rxn.separable_factors is None:
-                # Falls back to numerical evaluation at the mean.
+            if rxn.reactants is None or rxn.rate_constant is None:
                 propensities_sym.append(None)
+                numeric_terms.append((rxn, stoich[:, r].copy()))
                 continue
-            # Probe each factor at x=0, 1, 2, 3 to identify the falling
-            # factorial coefficient and the global rate constant.
-            sym_factors = []
-            rate_seen = False
+            # w_r(X) = rate * prod_k X_k (X_k - 1) ... (X_k - nu_k + 1) / nu_k!
+            expr = sp.Float(float(rxn.rate_constant))
             for k in range(d):
-                f = rxn.separable_factors[k]
-                # Identify pattern: f(x) = c * x*(x-1)*...*(x-nu+1) / nu!
-                # by inspecting f(0..nu+2).
-                vals = [f(j) for j in range(6)]
-                # Find nu = smallest j such that f(j) > 0 (or if f(0)>0
-                # then nu=0).
-                if vals[0] != 0:
-                    nu = 0
-                else:
-                    nu = next((j for j in range(6) if vals[j] != 0), 0)
-                # Rate constant c = f(nu) * nu! / nu*(nu-1)*..*1 = f(nu).
-                if nu == 0:
-                    c = vals[0]
-                else:
-                    c = vals[nu] * _math_factorial(nu)
-                    # Sanity check: f(nu+1) should equal c * (nu+1)!/(1 * nu!)
-                    # i.e. c * (nu+1).
-                expr = sp.Integer(1)
-                for kk in range(nu):
-                    expr = expr * (X[k] - kk)
-                if nu > 0:
+                nu = int(rxn.reactants[k])
+                for j in range(nu):
+                    expr = expr * (X[k] - j)
+                if nu > 1:
                     expr = expr / sp.factorial(nu)
-                if not rate_seen:
-                    expr = sp.Rational(0).simplify() + sp.Float(c) * expr
-                    rate_seen = True
-                sym_factors.append(expr)
-            sym_prop = sym_factors[0]
-            for k in range(1, d):
-                sym_prop = sym_prop * sym_factors[k]
-            propensities_sym.append(sp.expand(sym_prop))
+            propensities_sym.append(sp.expand(expr))
 
         # Enumerate moments up to max_order.
         moments = list(_all_multi_indices(d, self.max_order, min_order=1))
@@ -197,7 +177,6 @@ class MomentSystem:
         # Build the right-hand side moment by moment. For each moment
         # multi-index alpha, expand sum_r ((X+nu)^alpha - X^alpha) * w_r
         # symbolically.
-        stoich = net.stoichiometry_matrix
         rhs_rows = []  # each row: dict {alpha_higher: float_coef}
         for alpha in moments:
             rhs_expr = sp.Integer(0)
@@ -227,6 +206,7 @@ class MomentSystem:
         self._index_of = index_of
         self._d = d
         self._n_moments = n_moments
+        self._numeric_terms = numeric_terms
 
     # ------------------------------------------------------------------
     # Closures
@@ -286,17 +266,37 @@ class MomentSystem:
             cov = np.zeros((d, d))
 
         if self.closure == "normal":
-            # Express E[prod (X_k - mu_k + mu_k)^alpha_k] using Isserlis:
-            # the third central moment is zero and higher even central
-            # moments factor as sums of products of covariances.
-            return _normal_raw_moment(alpha, means, cov)
+            if self.max_order <= 2:
+                # Full Gaussianity and the kappa_3 = 0 cumulant closure
+                # coincide when only means and covariances are tracked,
+                # so use the direct Isserlis expansion.
+                return _normal_raw_moment(alpha, means, cov)
+            # With moments of order 3 and above tracked, assuming full
+            # Gaussianity would discard them. Close instead by setting
+            # the cumulants of order > max_order to zero, which keeps
+            # every tracked moment.
+            return _cumulant_closed_moment(alpha, self._cumulants(moments_vec),
+                                           self.max_order)
         if self.closure == "lognormal":
             return _lognormal_raw_moment(alpha, means, cov)
         if self.closure == "poisson":
             return _poisson_raw_moment(alpha, means)
         if self.closure == "derivative_matching":
-            return _derivative_matching_raw_moment(alpha, means, cov)
+            return _derivative_matching_raw_moment(
+                alpha, moments_vec, self._index_of, self.max_order,
+                means, cov,
+            )
         raise ValueError(f"Unknown closure '{self.closure}'.")
+
+    def _cumulants(self, moments_vec: np.ndarray) -> dict:
+        """Joint cumulants of the tracked moments, cached per rhs call."""
+        cache = getattr(self, "_cumulant_cache", None)
+        if cache is None:
+            cache = _joint_cumulants(
+                self._index_of, moments_vec, self._d, self.max_order,
+            )
+            self._cumulant_cache = cache
+        return cache
 
     # ------------------------------------------------------------------
     # RHS
@@ -305,11 +305,26 @@ class MomentSystem:
     def rhs(self, t: float, mu: np.ndarray) -> np.ndarray:
         """Evaluate the closed ODE right-hand side."""
         out = np.zeros(self._n_moments)
+        # Cumulants of the tracked moments, shared by every closure call
+        # in this evaluation (only the ``normal`` closure needs them).
+        self._cumulant_cache = None
         for i, row in enumerate(self._rhs_rows):
             s = 0.0
             for alpha, coef in row.items():
                 s += coef * self._close_moment(alpha, mu)
             out[i] = s
+        if self._numeric_terms:
+            # mean_field only: reactions with an opaque propensity
+            # callable contribute nu_r * w_r(means, t). They must not be
+            # silently dropped from the ODE.
+            means = self.means(mu)
+            d = self._d
+            for rxn, nu in self._numeric_terms:
+                w = rxn.evaluate(means, t)
+                for k in range(d):
+                    if nu[k] != 0:
+                        e_k = tuple(1 if j == k else 0 for j in range(d))
+                        out[self._index_of[e_k]] += float(nu[k]) * w
         return out
 
     # ------------------------------------------------------------------
@@ -467,36 +482,185 @@ def _poisson_raw_moment(alpha, means):
     return total
 
 
-@lru_cache(maxsize=256)
+@lru_cache(maxsize=None)
+def _stirling2(n: int, k: int) -> int:
+    """Stirling number of the second kind S(n, k)."""
+    if n == 0 and k == 0:
+        return 1
+    if n == 0 or k == 0:
+        return 0
+    return k * _stirling2(n - 1, k) + _stirling2(n - 1, k - 1)
+
+
 def _bell_polynomial(n: int, mu: float) -> float:
-    """B_n(mu) where B_n is the n-th Bell polynomial of a single variable.
+    """B_n(mu) where B_n is the n-th Bell (Touchard) polynomial.
 
-    Recurrence: B_{n+1}(mu) = mu * sum_{k=0}^{n} C(n, k) B_k(mu).
+    ``B_n(mu) = sum_k S(n, k) mu^k`` with ``S`` the Stirling numbers of
+    the second kind. Only the integer Stirling numbers are memoised: the
+    function itself must not be cached, since ``mu`` varies continuously
+    along an integration and would make the cache both useless and
+    unbounded.
     """
-    if n == 0:
-        return 1.0
-    return mu * sum(_binom(n - 1, k) * _bell_polynomial(k, mu)
-                    for k in range(n))
+    return float(sum(_stirling2(n, k) * mu ** k for k in range(n + 1)))
 
 
-def _derivative_matching_raw_moment(alpha, means, cov):
+# ---------------------------------------------------------------------------
+# Set partitions, joint cumulants and the cumulant-truncation closure
+# ---------------------------------------------------------------------------
+
+
+def _set_partitions(items: list):
+    """Yield every set partition of ``items`` as a list of lists."""
+    if not items:
+        yield []
+        return
+    first, rest = items[0], items[1:]
+    for part in _set_partitions(rest):
+        for i in range(len(part)):
+            yield part[:i] + [[first] + part[i]] + part[i + 1:]
+        yield [[first]] + part
+
+
+@lru_cache(maxsize=None)
+def _partition_terms(alpha: tuple, max_block: int) -> tuple:
+    """Set partitions of the multiset ``alpha`` grouped by block pattern.
+
+    Returns a tuple of ``(blocks, count)`` where ``blocks`` is a sorted
+    tuple of multi-indices (one per block of the partition) and ``count``
+    is the number of distinct set partitions producing that pattern.
+    Partitions containing a block of more than ``max_block`` elements are
+    discarded, which is exactly the truncation used by the cumulant
+    closure.
+    """
+    d = len(alpha)
+    items = []
+    for k, a in enumerate(alpha):
+        items.extend([k] * int(a))
+    counts: dict = {}
+    for part in _set_partitions(list(range(len(items)))):
+        if any(len(b) > max_block for b in part):
+            continue
+        blocks = []
+        for b in part:
+            beta = [0] * d
+            for i in b:
+                beta[items[i]] += 1
+            blocks.append(tuple(beta))
+        key = tuple(sorted(blocks))
+        counts[key] = counts.get(key, 0) + 1
+    return tuple(counts.items())
+
+
+def _joint_cumulants(index_of, moments_vec, d: int, max_order: int) -> dict:
+    """Joint cumulants up to ``max_order`` from the tracked raw moments.
+
+    Uses the Moebius inversion of ``mu_S = sum_pi prod_B kappa_B``:
+    ``kappa_S = sum_pi (-1)^{|pi|-1} (|pi|-1)! prod_B mu_B``.
+    """
+    mu = {}
+    for order in range(1, max_order + 1):
+        for beta in _compositions(order, d):
+            mu[beta] = float(moments_vec[index_of[beta]])
+    kappa = {}
+    for order in range(1, max_order + 1):
+        for beta in _compositions(order, d):
+            total = 0.0
+            for blocks, count in _partition_terms(beta, order):
+                prod = 1.0
+                for b in blocks:
+                    prod *= mu[b]
+                m = len(blocks)
+                total += count * ((-1) ** (m - 1)) * _math_factorial(m - 1) * prod
+            kappa[beta] = total
+    return kappa
+
+
+def _cumulant_closed_moment(alpha, kappa: dict, max_order: int) -> float:
+    """``E[X^alpha]`` with all cumulants of order > ``max_order`` set to 0.
+
+    ``mu_alpha = sum_pi prod_B kappa_B`` over set partitions of the
+    multiset ``alpha``; dropping the higher cumulants simply removes the
+    partitions containing a block larger than ``max_order``.
+    """
+    total = 0.0
+    for blocks, count in _partition_terms(tuple(alpha), max_order):
+        prod = 1.0
+        for b in blocks:
+            prod *= kappa[b]
+        total += count * prod
+    return float(total)
+
+
+@lru_cache(maxsize=None)
+def _dm_exponents(alpha: tuple, max_order: int) -> tuple:
+    """Singh-Hespanha (2007) derivative-matching exponents.
+
+    The closure writes ``mu_alpha ~ prod_beta mu_beta^{gamma_beta}`` over
+    the tracked multi-indices ``beta <= alpha`` with
+    ``1 <= |beta| <= max_order``. The exponents are fixed by requiring
+    that the closure be exact whenever the distribution is such that all
+    the derivative-matching conditions hold, which reduces to the linear
+    system (Singh and Hespanha 2007, Theorem 1)
+
+        prod_k C(alpha_k, theta_k)
+            = sum_beta gamma_beta prod_k C(beta_k, theta_k)
+
+    for every tracked ``theta``. The system is triangular with unit
+    diagonal in any ordering refining the componentwise partial order,
+    so it always has a unique solution.
+    """
+    d = len(alpha)
+    betas = [
+        beta
+        for order in range(1, max_order + 1)
+        for beta in _compositions(order, d)
+        if all(beta[k] <= alpha[k] for k in range(d))
+    ]
+    n = len(betas)
+    M = np.zeros((n, n))
+    rhs = np.zeros(n)
+    for i, theta in enumerate(betas):
+        for j, beta in enumerate(betas):
+            p = 1.0
+            for k in range(d):
+                p *= _binom(beta[k], theta[k])
+            M[i, j] = p
+        p = 1.0
+        for k in range(d):
+            p *= _binom(alpha[k], theta[k])
+        rhs[i] = p
+    gamma = np.linalg.solve(M, rhs)
+    return tuple((beta, float(g)) for beta, g in zip(betas, gamma))
+
+
+def _derivative_matching_raw_moment(
+    alpha, moments_vec, index_of, max_order, means, cov,
+):
     """Singh-Hespanha (2007) derivative-matching closure.
 
-    For a multi-index alpha with |alpha| > N (the order beyond which we
-    close), express the raw moment ``mu_alpha`` as a product of lower
-    moments raised to combinatorial powers determined by the requirement
-    that the closure is exact for log-normal distributions. Concretely,
-    for the order-3 closure with d=1 the rule is
-        mu_3 = mu_2^3 / mu_1^3.
-    The general formula uses the exponents
-        gamma(alpha; beta) = (-1)^{|alpha|-|beta|+1}
-            * binomial(|alpha|, |beta|) * ...
-    Here we use the simpler product form valid for the lognormal case,
-    matching the lognormal closure for indices of order N+1 but using
-    only the means and covariances. In d=1 with N=2 this gives
-        E[X^3] = E[X^2]^3 / E[X]^3 .
+    For a multi-index ``alpha`` with ``|alpha| > N`` the raw moment is
+    approximated by the separable product
+
+        mu_alpha ~ prod_beta mu_beta^{gamma_beta}
+
+    over the *tracked* moments ``beta``, with the exponents
+    ``gamma_beta`` from :func:`_dm_exponents`. Unlike a plain lognormal
+    surrogate this uses every tracked moment, so for ``N >= 3`` the third
+    and higher moments actually enter the closure. For ``d = 1`` and
+    ``N = 2`` it reduces to the familiar ``E[X^3] = E[X^2]^3 / E[X]^3``.
+
+    The product form requires strictly positive moments; if any tracked
+    moment is non-positive we fall back to the lognormal closure, which
+    applies the same guard.
     """
-    return _lognormal_raw_moment(alpha, means, cov)
+    exponents = _dm_exponents(tuple(alpha), int(max_order))
+    log_total = 0.0
+    for beta, gamma in exponents:
+        m = float(moments_vec[index_of[beta]])
+        if m <= 0.0:
+            return _lognormal_raw_moment(alpha, means, cov)
+        log_total += gamma * np.log(m)
+    return float(np.exp(log_total))
 
 
 def _binom(n, k):

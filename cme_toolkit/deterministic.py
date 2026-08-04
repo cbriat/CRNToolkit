@@ -117,8 +117,7 @@ def simulate_deterministic(
 # ---------------------------------------------------------------------------
 
 
-def jacobian(network: ReactionNetwork, x: np.ndarray,
-             h: float = 1e-6) -> np.ndarray:
+def jacobian(network: ReactionNetwork, x: np.ndarray) -> np.ndarray:
     """Jacobian ``J_ij = d(dx_i/dt)/dx_j`` of the RRE at ``x``.
 
     Computed analytically for mass-action kinetics:
@@ -157,7 +156,38 @@ def jacobian(network: ReactionNetwork, x: np.ndarray,
 # ---------------------------------------------------------------------------
 
 
+def _svd_rank(S: np.ndarray) -> tuple[np.ndarray, np.ndarray, int]:
+    """Left singular vectors, singular values and numerical rank of
+    ``S`` with a relative threshold ``max(shape) * eps * sigma_max``."""
+    S = np.asarray(S, dtype=float)
+    if S.size == 0:
+        return np.zeros((S.shape[0], 0)), np.zeros(0), 0
+    u, s, _ = np.linalg.svd(S, full_matrices=False)
+    if s.size == 0 or s[0] == 0.0:
+        return u, s, 0
+    tol = max(S.shape) * np.finfo(float).eps * s[0]
+    return u, s, int((s > tol).sum())
+
+
+def _stoichiometric_basis(network: ReactionNetwork) -> np.ndarray:
+    """Orthonormal basis of the stoichiometric subspace ``Im(S)``, as
+    the columns of a ``(d, rank)`` array.
+
+    Uses the SVD, **not** an unpivoted QR: ``span(Q[:, :r])`` equals
+    ``span(S[:, :r])``, which differs from ``Im(S)`` whenever the first
+    ``r`` columns of ``S`` are linearly dependent (isozymes, parallel
+    routes with identical stoichiometry). The left singular vectors
+    belonging to the nonzero singular values always span ``Im(S)``.
+    """
+    S = network.stoichiometry_matrix.astype(float)
+    u, _, rank = _svd_rank(S)
+    return u[:, :rank]
+
+
 def _conservation_basis(network: ReactionNetwork, tol=1e-9) -> np.ndarray:
+    """Basis of the conservation laws: columns span the left null space
+    of ``S``, i.e. ``L^T S = 0`` so ``L^T x`` is constant along every
+    trajectory of the RRE."""
     S = network.stoichiometry_matrix.astype(float)
     u, s, vh = np.linalg.svd(S.T)
     rank = int((s > tol).sum())
@@ -170,6 +200,20 @@ class SteadyState:
     stable: bool | None
     jacobian_eigenvalues: np.ndarray
     note: str = ""
+    conserved: np.ndarray | None = None
+    conserved_at_start: np.ndarray | None = None
+    x0: np.ndarray | None = None
+
+    @property
+    def conservation_drift(self) -> float:
+        """Max absolute change in the conserved quantities ``L^T x``
+        between the initial guess and the returned equilibrium. Zero (up
+        to round-off) means the equilibrium lies in the stoichiometric
+        compatibility class of the starting point."""
+        if self.conserved is None or self.conserved_at_start is None:
+            return 0.0
+        return float(np.abs(np.asarray(self.conserved)
+                            - np.asarray(self.conserved_at_start)).max())
 
 
 def steady_states(
@@ -183,10 +227,22 @@ def steady_states(
 ) -> list[SteadyState]:
     """Find equilibria of the RRE by damped Newton from multiple starts.
 
-    Newton steps are projected onto the stoichiometric subspace so that
-    conservation laws are preserved from each initial guess. Distinct
-    equilibria (up to ``tol``) are returned with their local stability
-    classification.
+    Every Newton step is projected onto the stoichiometric subspace
+    ``Im(S)``, so each iterate stays in the stoichiometric compatibility
+    class of its starting point and all conservation laws ``L^T x =
+    L^T x0`` are preserved. This matters: the unprojected minimum-norm
+    step lies in the row space of the Jacobian, which lets the iteration
+    walk into a *different* compatibility class and return a genuine
+    zero of ``S r(x)`` that the dynamics can never reach from ``x0``.
+
+    Non-negativity is enforced by backtracking on the step length rather
+    than by clamping ``x`` (clamping also breaks conservation, and
+    biases the search towards boundary equilibria). Backtracking uses an
+    Armijo sufficient-decrease condition on ``||S r(x)||``.
+
+    Each returned :class:`SteadyState` records the conserved values
+    ``L^T x`` alongside those of its starting point, so a compatibility
+    class mismatch is visible via ``conservation_drift``.
 
     Parameters
     ----------
@@ -198,47 +254,73 @@ def steady_states(
     """
     rng = np.random.default_rng(seed)
     d = network.num_species
-    S = network.stoichiometry_matrix.astype(float)
+    basis = _stoichiometric_basis(network)      # (d, rank), Im(S)
+    L = _conservation_basis(network)            # (d, n_cons)
     starts = []
     if x0_list is not None:
         starts.extend([np.asarray(x, float) for x in x0_list])
     starts.extend([rng.uniform(0, scale, size=d) for _ in range(n_random)])
 
-    found: list[np.ndarray] = []
+    found: list[tuple[np.ndarray, np.ndarray]] = []
     for x0 in starts:
-        x = x0.copy()
+        x = np.maximum(x0.copy(), 0.0)
         ok = False
         for _ in range(max_iter):
-            f = rre_rhs(network, np.maximum(x, 0))
-            if np.linalg.norm(f) < tol:
+            f = rre_rhs(network, x)
+            fnorm = float(np.linalg.norm(f))
+            if fnorm < tol:
                 ok = True
                 break
-            J = jacobian(network, np.maximum(x, 1e-12))
+            # Jacobian and residual are evaluated at the *same* point.
+            J = jacobian(network, x)
+            if basis.shape[1] == 0:
+                break
             try:
-                step = np.linalg.lstsq(J, -f, rcond=None)[0]
+                # Solve J (basis @ y) = -f for the coefficients y, so the
+                # step basis @ y lies in Im(S) by construction.
+                y = np.linalg.lstsq(J @ basis, -f, rcond=None)[0]
             except np.linalg.LinAlgError:
                 break
-            # damped, keep non-negative
-            alpha = 1.0
-            for _ in range(40):
+            step = basis @ y
+            if not np.all(np.isfinite(step)):
+                break
+            alpha, accepted = 1.0, False
+            for _ in range(60):
                 xn = x + alpha * step
-                if np.all(xn >= -1e-9):
-                    break
+                if np.all(xn >= -1e-10):
+                    # Only round-off-scale negatives are trimmed, so the
+                    # conserved quantities are untouched.
+                    xn = np.where(xn < 0.0, 0.0, xn)
+                    fn = float(np.linalg.norm(rre_rhs(network, xn)))
+                    if fn <= (1.0 - 1e-4 * alpha) * fnorm:
+                        accepted = True
+                        break
                 alpha *= 0.5
-            x = np.maximum(x + alpha * step, 0.0)
+            if not accepted:
+                break
+            x = xn
         if not ok:
             continue
         # dedupe
-        if any(np.linalg.norm(x - g) < 1e-5 for g in found):
+        if any(np.linalg.norm(x - g) < 1e-5 for g, _ in found):
             continue
-        found.append(x)
+        found.append((x, np.asarray(x0, float)))
 
     results = []
-    for x in found:
+    for x, start in found:
         cls = local_stability(network, x)
+        cons = L.T @ x if L.shape[1] else np.zeros(0)
+        cons0 = L.T @ np.maximum(start, 0.0) if L.shape[1] else np.zeros(0)
+        note = cls.note
+        drift = float(np.abs(cons - cons0).max()) if cons.size else 0.0
+        if drift > 1e-6:
+            note += (f" WARNING: conserved quantities drifted by {drift:.3e} "
+                     "from the initial guess.")
         results.append(SteadyState(
             x=x, stable=cls.stable,
-            jacobian_eigenvalues=cls.eigenvalues, note=cls.note))
+            jacobian_eigenvalues=cls.eigenvalues, note=note,
+            conserved=cons, conserved_at_start=cons0,
+            x0=np.asarray(start, float)))
     return results
 
 
@@ -274,20 +356,25 @@ def local_stability(network: ReactionNetwork, x_eq: np.ndarray,
     if every remaining eigenvalue has strictly negative real part.
     """
     J = jacobian(network, np.asarray(x_eq, float))
-    S = network.stoichiometry_matrix.astype(float)
-    # Project onto the stoichiometric subspace (column space of S).
-    q, _ = np.linalg.qr(S) if S.shape[1] else (np.zeros((S.shape[0], 0)), None)
-    rank = np.linalg.matrix_rank(S)
+    # Project onto the stoichiometric subspace Im(S). The basis comes
+    # from the SVD: an unpivoted QR gives span(S[:, :rank]), which is
+    # not Im(S) when the leading columns of S are dependent.
+    basis = _stoichiometric_basis(network)
+    rank = basis.shape[1]
     if rank == 0:
         return StabilityResult(None, np.array([]), "Jacobian",
                                "No reactions; degenerate.")
-    basis = q[:, :rank]
     Jr = basis.T @ J @ basis
     ev = np.linalg.eigvals(Jr)
     max_re = float(np.max(ev.real))
-    if max_re < -tol:
+    # Scale the decision threshold by the size of the reduced Jacobian:
+    # an absolute tolerance is meaningless for stiff or large-rate
+    # networks.
+    scale = max(float(np.linalg.norm(Jr, 2)), 1e-300)
+    thr = tol * scale
+    if max_re < -thr:
         stable, note = True, "all eigenvalues have negative real part."
-    elif max_re > tol:
+    elif max_re > thr:
         stable, note = False, "an eigenvalue has positive real part."
     else:
         stable, note = None, "marginal (eigenvalue near the imaginary axis)."
@@ -307,18 +394,19 @@ def lyapunov_stability(network: ReactionNetwork, x_eq: np.ndarray,
     asymptotic stability. We report success iff ``P`` is positive definite.
     """
     J = jacobian(network, np.asarray(x_eq, float))
-    S = network.stoichiometry_matrix.astype(float)
-    rank = np.linalg.matrix_rank(S)
+    # SVD basis of Im(S); see _stoichiometric_basis.
+    basis = _stoichiometric_basis(network)
+    rank = basis.shape[1]
     if rank == 0:
         return StabilityResult(None, np.array([]), "Lyapunov equation",
                                "No reactions; degenerate.")
-    q, _ = np.linalg.qr(S)
-    basis = q[:, :rank]
     Jr = basis.T @ J @ basis
     ev = np.linalg.eigvals(Jr)
-    if np.max(ev.real) >= -tol:
+    scale = max(float(np.linalg.norm(Jr, 2)), 1e-300)
+    thr = tol * scale
+    if np.max(ev.real) >= -thr:
         return StabilityResult(
-            False if np.max(ev.real) > tol else None, ev,
+            False if np.max(ev.real) > thr else None, ev,
             "Lyapunov equation",
             "Reduced Jacobian is not Hurwitz; no quadratic certificate.")
     try:
@@ -327,7 +415,8 @@ def lyapunov_stability(network: ReactionNetwork, x_eq: np.ndarray,
         return StabilityResult(None, ev, "Lyapunov equation",
                                f"Lyapunov solve failed: {e}")
     P = 0.5 * (P + P.T)
-    pd = bool(np.all(np.linalg.eigvalsh(P) > tol))
+    p_ev = np.linalg.eigvalsh(P)
+    pd = bool(np.all(p_ev > tol * max(float(np.abs(p_ev).max()), 1.0)))
     return StabilityResult(
         pd, ev, "Lyapunov equation",
         "V(y)=y^T P y with P>0 certifies local asymptotic stability."

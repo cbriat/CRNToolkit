@@ -59,6 +59,7 @@ def solve_fsp(
     max_shape: tuple | None = None,
     expansion_factor: float = 1.5,
     expansion_step: int | None = None,
+    max_iterations: int = 20,
     verbose: bool = False,
 ) -> FSPResult:
     """Solve the CME on a rectangular truncation until the FSP error is below
@@ -85,6 +86,10 @@ def solve_fsp(
     expansion_step : int, optional
         Alternatively, expand by adding this many indices to each axis.
         Overrides ``expansion_factor`` if given.
+    max_iterations : int
+        Hard cap on the number of expansions. Without it an unattainable
+        tolerance (e.g. an explosive network, or ``tolerance=0``) would
+        grow the truncation until memory is exhausted.
     verbose : bool
         Print progress information.
 
@@ -98,6 +103,13 @@ def solve_fsp(
         raise ValueError(
             f"initial_state has shape {initial_state.shape}, expected ({d},)."
         )
+    if np.any(initial_state < 0):
+        raise ValueError(
+            f"initial_state must have non-negative entries; got "
+            f"{initial_state.tolist()}."
+        )
+    if max_iterations < 1:
+        raise ValueError("max_iterations must be >= 1.")
 
     shape = list(initial_shape) if initial_shape is not None else [
         max(int(2 * x), 4) for x in initial_state
@@ -110,13 +122,11 @@ def solve_fsp(
         raise ValueError("max_shape must have length equal to num_species.")
 
     expansions = 0
-    while True:
+    for _ in range(max_iterations):
         state_space = RectangularStateSpace(shape)
         A = build_generator(network, state_space, boundary=Boundary.FSP)
 
-        p0 = np.zeros(state_space.size + 1)
-        idx0 = state_space.index(initial_state)
-        p0[idx0] = 1.0
+        p0 = _point_mass(state_space, initial_state)
 
         p_final = spla.expm_multiply(A * t_final, p0)
         leaked = float(p_final[-1])
@@ -144,8 +154,7 @@ def solve_fsp(
             # raise.
             state_space = RectangularStateSpace(shape)
             A = build_generator(network, state_space, boundary=Boundary.FSP)
-            p0 = np.zeros(state_space.size + 1)
-            p0[state_space.index(initial_state)] = 1.0
+            p0 = _point_mass(state_space, initial_state)
             p_final = spla.expm_multiply(A * t_final, p0)
             leaked = float(p_final[-1])
             if leaked < tolerance:
@@ -161,6 +170,13 @@ def solve_fsp(
                 f" current leaked mass is {leaked:g}."
             )
 
+    raise RuntimeError(
+        f"FSP tolerance {tolerance:g} not met after {max_iterations} "
+        f"expansions (last shape {tuple(shape)}, leaked mass {leaked:g}). "
+        "Increase max_iterations, or check that the network does not "
+        "explode over the requested time horizon."
+    )
+
 
 def solve_fsp_timeseries(
     network: ReactionNetwork,
@@ -171,6 +187,7 @@ def solve_fsp_timeseries(
     max_shape: tuple | None = None,
     expansion_factor: float = 1.5,
     expansion_step: int | None = None,
+    max_iterations: int = 20,
     verbose: bool = False,
 ) -> "FSPTimeseriesResult":
     """Solve the CME on a rectangular truncation and return the
@@ -179,8 +196,9 @@ def solve_fsp_timeseries(
     Behaviour matches :func:`solve_fsp`, but the certified error bound is
     enforced at the *last* time point in ``times`` (the bound at earlier
     times is no larger since the absorbing leak is monotone increasing).
-    Intermediate distributions are produced by ``expm_multiply`` over a
-    uniform grid that includes all requested times.
+    Each requested time is hit exactly: the state is propagated
+    segment-by-segment with ``expm_multiply`` over the successive gaps
+    ``t_k - t_{k-1}``, so no interpolation onto a uniform grid is involved.
 
     Parameters
     ----------
@@ -188,6 +206,8 @@ def solve_fsp_timeseries(
         Strictly increasing time points at which to record the
         distribution. ``times[0]`` may be ``0.0`` (delta on
         ``initial_state``) or positive.
+    max_iterations : int
+        Hard cap on the number of expansions (see :func:`solve_fsp`).
 
     Returns
     -------
@@ -205,6 +225,12 @@ def solve_fsp_timeseries(
     if initial_state.shape != (d,):
         raise ValueError(
             f"initial_state must have length {d}; got {initial_state.shape}.")
+    if np.any(initial_state < 0):
+        raise ValueError(
+            f"initial_state must have non-negative entries; got "
+            f"{initial_state.tolist()}.")
+    if max_iterations < 1:
+        raise ValueError("max_iterations must be >= 1.")
 
     shape = list(initial_shape) if initial_shape is not None else [
         max(int(2 * x), 4) for x in initial_state
@@ -216,11 +242,10 @@ def solve_fsp_timeseries(
 
     t_final = float(times[-1])
     expansions = 0
-    while True:
+    for _ in range(max_iterations):
         state_space = RectangularStateSpace(shape)
         A = build_generator(network, state_space, boundary=Boundary.FSP)
-        p0 = np.zeros(state_space.size + 1)
-        p0[state_space.index(initial_state)] = 1.0
+        p0 = _point_mass(state_space, initial_state)
 
         # Evaluate the distribution exactly at each requested time by
         # walking the state with expm_multiply over the prefix gaps. The
@@ -257,8 +282,7 @@ def solve_fsp_timeseries(
         if max_shape is not None and tuple(shape) == tuple(max_shape):
             state_space = RectangularStateSpace(shape)
             A = build_generator(network, state_space, boundary=Boundary.FSP)
-            p0 = np.zeros(state_space.size + 1)
-            p0[state_space.index(initial_state)] = 1.0
+            p0 = _point_mass(state_space, initial_state)
             P_rows = np.empty((len(times), state_space.size + 1))
             cur = p0.copy()
             cur_t = 0.0
@@ -280,6 +304,13 @@ def solve_fsp_timeseries(
             raise RuntimeError(
                 f"FSP tolerance {tolerance:g} not met at max_shape={max_shape};"
                 f" current leaked mass is {leaked_final:g}.")
+
+    raise RuntimeError(
+        f"FSP tolerance {tolerance:g} not met after {max_iterations} "
+        f"expansions (last shape {tuple(shape)}, leaked mass "
+        f"{leaked_final:g}). Increase max_iterations, or check that the "
+        "network does not explode over the requested time horizon."
+    )
 
 
 @dataclass
@@ -304,6 +335,29 @@ class FSPTimeseriesResult:
     leaked: np.ndarray
     expansions: int
     final_shape: tuple
+
+
+def _point_mass(
+    state_space: StateSpace,
+    initial_state: np.ndarray,
+) -> np.ndarray:
+    """Unit point mass on ``initial_state``, sized for the FSP sink.
+
+    Returns a length ``state_space.size + 1`` vector whose last entry is the
+    absorbing state. Raising here is essential: ``state_space.index``
+    returns ``-1`` for a state outside the truncation, and ``p0[-1] = 1.0``
+    would silently put all the mass on the FSP sink, so every solve would
+    report ``leaked == 1`` and the truncation would be expanded forever.
+    """
+    p0 = np.zeros(state_space.size + 1)
+    idx0 = state_space.index(initial_state)
+    if idx0 < 0:
+        raise ValueError(
+            f"initial_state {np.asarray(initial_state).tolist()} is not in "
+            "the truncation."
+        )
+    p0[idx0] = 1.0
+    return p0
 
 
 def _expand_shape(

@@ -70,8 +70,14 @@ class Trajectory:
         return float(self.times[-1])
 
     def evaluate(self, t_grid: np.ndarray) -> np.ndarray:
-        """Sample the trajectory on a fixed time grid by left-continuous
-        interpolation (returns the state just before each grid point)."""
+        """Sample the trajectory on a fixed time grid.
+
+        Sample paths of a CTMC are right-continuous with left limits
+        (cadlag), so the value returned at a grid point ``s`` is the state
+        *after* any jump occurring exactly at ``s``: the state recorded at
+        the largest simulation time ``<= s``. Grid points before the first
+        recorded time are clamped to the initial state.
+        """
         t_grid = np.asarray(t_grid, dtype=np.float64)
         idx = np.searchsorted(self.times, t_grid, side="right") - 1
         idx = np.clip(idx, 0, len(self.times) - 1)
@@ -332,35 +338,25 @@ def _dependency_graph(network: ReactionNetwork) -> list[list[int]]:
     can change after r fires.
 
     A reaction r affects the propensity of reaction s if any species in
-    s's reactant pattern is touched by r's stoichiometry. We use a
-    conservative criterion: r affects s if any species with non-zero
-    stoichiometry in r appears in s with a state-dependent propensity.
-    We approximate the latter by including any species with non-zero
-    reactant count, OR (for opaque callables without recorded reactants)
-    by including all species that appear anywhere in any reaction.
+    s's reactant pattern is touched by r's stoichiometry. For mass-action
+    reactions the reactant pattern is read directly from
+    ``rxn.reactants``: species k is relevant to reaction s if and only if
+    ``reactants[k] > 0``. For opaque propensity callables (no recorded
+    reactant pattern) we fall back to the conservative assumption that
+    every species is relevant.
     """
     R = network.num_reactions
     d = network.num_species
     stoich = network.stoichiometry_matrix
-    # A species "matters" for reaction s if there exists any state x with
-    # changing that species changes w_s. For mass-action with reactants
-    # we can use the consumption pattern. For opaque propensities we
-    # assume every species matters.
+    # A species "matters" for reaction s if changing that species can
+    # change w_s. Never infer this by probing the propensity: a probe on
+    # a finite set of copy numbers misses reactions of order larger than
+    # the largest probe point, silently dropping dependency edges.
     affects = []
     for s in range(R):
         rxn = network.reactions[s]
-        if rxn.separable_factors is not None:
-            # Mass-action: a species is relevant if its consumption count
-            # is positive, OR equivalently if its factor is non-constant.
-            relevant = np.zeros(d, dtype=bool)
-            for k in range(d):
-                # Check if the factor varies in x_k by probing it at
-                # a few points.
-                f = rxn.separable_factors[k]
-                vals = {f(j) for j in (0, 1, 2, 5)}
-                if len(vals) > 1:
-                    relevant[k] = True
-            affects.append(relevant)
+        if rxn.reactants is not None:
+            affects.append(np.asarray(rxn.reactants) > 0)
         else:
             affects.append(np.ones(d, dtype=bool))
     dep = []
@@ -469,6 +465,7 @@ def modified_next_reaction(
     t_grid: np.ndarray | None = None,
     max_steps: int = 10_000_000,
     integration_subdivisions: int = 200,
+    max_dt: float | None = None,
     seed: int | None = None,
 ):
     """Anderson (2007) modified next-reaction method.
@@ -491,14 +488,34 @@ def modified_next_reaction(
     Parameters
     ----------
     integration_subdivisions : int
-        Resolution of the trapezoid quadrature used inside the inner
-        root-find. Higher means more accurate root location but more
-        work per step.
+        Quadrature *density*: the number of trapezoid sub-steps used per
+        unit of simulation time, i.e. the sub-step is
+        ``1 / integration_subdivisions``. It is deliberately **not** a
+        total number of points spread over ``[t, t_final]``; tying the
+        resolution to the horizon aliases oscillatory propensities and
+        biases the firing times by an amount that grows with
+        ``t_final``.
+    max_dt : float, optional
+        Explicit cap on the quadrature sub-step, overriding
+        ``integration_subdivisions``. Set it to a fraction of the
+        shortest timescale of the time-varying propensities (e.g. a
+        tenth of the period of a periodic drive).
+
+    Notes
+    -----
+    Reactions whose propensity is autonomous (``time_varying=False``)
+    take an exact closed-form path: the integrated propensity is linear
+    in time between events, so no quadrature is performed for them at
+    all. Only time-varying channels use the trapezoid rule.
     """
     _check_no_delays(network, "modified_next_reaction")
     d = network.num_species
     R = network.num_reactions
     stoich = network.stoichiometry_matrix
+    sub_step = (float(max_dt) if max_dt is not None
+                else 1.0 / max(int(integration_subdivisions), 1))
+    if sub_step <= 0:
+        raise ValueError("max_dt / integration_subdivisions must be positive.")
 
     def propensity_r(r: int, x: np.ndarray, t: float) -> float:
         rxn = network.reactions[r]
@@ -509,48 +526,59 @@ def modified_next_reaction(
     ) -> float:
         """Solve int_{t_start}^t w_r(x, s) ds = threshold for t.
 
-        Approach: incrementally subdivide [t_start, t_final], track the
-        cumulative integral, and bisect over the bin in which the
-        threshold is crossed.
+        The state ``x`` is frozen, so for an autonomous propensity the
+        integral is exactly ``w_r(x) * (t - t_start)`` and the root is
+        closed-form. For a time-varying propensity we march forward in
+        sub-steps of fixed width ``sub_step`` -- a resolution set by the
+        propensity timescale, independent of ``t_final`` -- accumulating
+        a trapezoid integral, and bisect inside the sub-step in which the
+        threshold is first crossed.
         """
         if threshold <= 0:
             return t_start
-        a0 = propensity_r(r, x, t_start)
-        if a0 == 0:
-            # Find the first time the propensity becomes positive on a
-            # coarse grid.
-            t_search = t_start
-            dt = max((t_final - t_start) / integration_subdivisions, 1e-9)
-            while t_search < t_final:
-                t_search += dt
-                if propensity_r(r, x, t_search) > 0:
-                    break
-            else:
+        if not network.reactions[r].time_varying:
+            a = propensity_r(r, x, t_start)
+            if a <= 0:
                 return np.inf
-        # Coarse grid forward.
-        n_sub = integration_subdivisions
-        ts = np.linspace(t_start, t_final, n_sub + 1)
+            return t_start + threshold / a
+        t_lo = t_start
+        w_lo = propensity_r(r, x, t_lo)
+        cumul = 0.0
+        while t_lo < t_final:
+            t_hi = min(t_lo + sub_step, t_final)
+            w_hi = propensity_r(r, x, t_hi)
+            inc = 0.5 * (w_lo + w_hi) * (t_hi - t_lo)
+            if cumul + inc >= threshold:
+                # Bisect within [t_lo, t_hi].
+                lo, hi = t_lo, t_hi
+                lo_val = cumul
+                for _ in range(40):
+                    mid = 0.5 * (lo + hi)
+                    mid_val = lo_val + 0.5 * (
+                        propensity_r(r, x, lo) + propensity_r(r, x, mid)
+                    ) * (mid - lo)
+                    if mid_val < threshold:
+                        lo, lo_val = mid, mid_val
+                    else:
+                        hi = mid
+                return 0.5 * (lo + hi)
+            cumul += inc
+            t_lo, w_lo = t_hi, w_hi
+        return np.inf
+
+    def integrated_propensity(
+        r: int, x: np.ndarray, t0: float, t1: float,
+    ) -> float:
+        """Trapezoid estimate of int_{t0}^{t1} w_r(x, s) ds."""
+        if t1 <= t0:
+            return 0.0
+        if not network.reactions[r].time_varying:
+            return propensity_r(r, x, t0) * (t1 - t0)
+        n = max(2, int(np.ceil((t1 - t0) / sub_step)) + 1)
+        ts = np.linspace(t0, t1, n)
         ws = np.array([propensity_r(r, x, ti) for ti in ts])
-        # Trapezoid cumulative integral.
-        cumul = np.concatenate(
-            [[0.0], np.cumsum(0.5 * (ws[1:] + ws[:-1]) * np.diff(ts))]
-        )
-        if cumul[-1] < threshold:
-            return np.inf
-        idx = int(np.searchsorted(cumul, threshold))
-        # Bisect within [ts[idx-1], ts[idx]].
-        lo, hi = ts[idx - 1], ts[idx]
-        lo_val = cumul[idx - 1]
-        for _ in range(40):
-            mid = 0.5 * (lo + hi)
-            mid_val = lo_val + 0.5 * (
-                propensity_r(r, x, lo) + propensity_r(r, x, mid)
-            ) * (mid - lo)
-            if mid_val < threshold:
-                lo, lo_val = mid, mid_val
-            else:
-                hi = mid
-        return 0.5 * (lo + hi)
+        return float(np.trapezoid(ws, ts) if hasattr(np, "trapezoid")
+                     else np.trapz(ws, ts))
 
     def sim_one(rng: np.random.Generator) -> Trajectory:
         x = _coerce_initial(initial_state, d)
@@ -576,12 +604,7 @@ def modified_next_reaction(
                 if s == r:
                     T[s] = P[s]  # by construction
                 else:
-                    # Approximate using a coarse Simpson rule on the
-                    # subinterval (lo cost: only a few points).
-                    ts = np.linspace(t, t_next, 5)
-                    ws = np.array([propensity_r(s, x, ti) for ti in ts])
-                    T[s] += np.trapezoid(ws, ts) if hasattr(np, "trapezoid") \
-                            else np.trapz(ws, ts)
+                    T[s] += integrated_propensity(s, x, t, t_next)
             P[r] += rng.exponential()
             x = x + stoich[:, r]
             t = t_next
@@ -643,7 +666,16 @@ def tau_leap(
     -----
     Negative copy numbers may transiently appear if ``tau`` is too large
     and the consumption rate is high. The implementation rejects the step
-    and halves ``tau`` if the new state has any negative component.
+    and halves ``tau`` if the new state has any negative component,
+    restoring the nominal step after the next accepted leap.
+
+    Rejecting and retrying conditions the leap on the event
+    ``x + S k >= 0``, so the accepted transition kernel is the
+    tau-leap kernel *conditioned on non-negativity* rather than the
+    unconditioned one. This introduces an O(rejection probability) bias
+    in addition to the usual leap error. Keep ``epsilon`` (or ``tau``)
+    small enough that rejections are rare, or use an exact method when
+    copy numbers are low.
     """
     _check_no_time_varying(network, "tau_leap")
     _check_no_delays(network, "tau_leap")
@@ -658,15 +690,19 @@ def tau_leap(
         # Mean and variance of each species' change rate per unit time.
         mu = stoich @ w
         sigma2 = (stoich ** 2) @ w
-        # For each species i: bound tau so that change is at most
-        # epsilon * x[i] (or 1, whichever is larger).
+        # For each species i: bound tau so that the change is at most
+        # max(epsilon * x[i], 1) in mean and in standard deviation. The
+        # lower clamp of 1 is essential (Cao-Gillespie-Petzold 2006,
+        # eq. 8): without it the squared bound collapses like
+        # (epsilon x)^2 at low copy numbers and the selector returns
+        # steps orders of magnitude below the mean inter-event time.
         bounds = []
         for i in range(d):
-            xi = max(x[i], 1)
+            xi = max(epsilon * max(x[i], 0), 1.0)
             if abs(mu[i]) > 0:
-                bounds.append(epsilon * xi / abs(mu[i]))
+                bounds.append(xi / abs(mu[i]))
             if sigma2[i] > 0:
-                bounds.append((epsilon * xi) ** 2 / sigma2[i])
+                bounds.append(xi ** 2 / sigma2[i])
         if not bounds:
             return 1.0 / a0
         return float(min(bounds))
@@ -677,26 +713,27 @@ def tau_leap(
         states = [x.copy()]
         t = 0.0
         cur_tau = tau
+        # Multiplicative back-off applied on rejection and reset to 1
+        # after the next accepted leap. Without it the halving is either
+        # dead (adaptive: overwritten by the selector) or permanent
+        # (fixed: never restored).
+        backoff = 1.0
         for step in range(max_steps):
             w = network.propensities(x)
             if w.sum() <= 0:
                 break
-            step_tau = adaptive_tau(x, w) if adaptive else cur_tau
+            nominal = adaptive_tau(x, w) if adaptive else cur_tau
+            step_tau = max(nominal * backoff, 1e-12)
             if t + step_tau > t_final:
                 step_tau = t_final - t
             counts = rng.poisson(w * step_tau)
             dx = stoich @ counts
             new_x = x + dx
             if np.any(new_x < 0):
-                # Reject the step; halve and retry.
-                if adaptive:
-                    cur_tau = max(step_tau / 2, 1e-9)
-                else:
-                    # Without adaptive control we just keep going; this
-                    # is the standard explicit tau-leap, which is known
-                    # to sometimes produce negatives.
-                    cur_tau = max(cur_tau / 2, 1e-9)
+                # Reject the step, back off and retry from the same state.
+                backoff = max(backoff / 2, 1e-9)
                 continue
+            backoff = 1.0
             t = t + step_tau
             x = new_x
             _record(times, states, t, x)
@@ -757,7 +794,12 @@ def delay_ssa(
     Handles both consuming (``delay_consuming=True``) and non-consuming
     (``delay_consuming=False``) variants in a single pass: the immediate
     stoichiometry is whatever the user set.
+
+    Time-varying propensities are rejected: the waiting time to the next
+    fresh firing is drawn as ``Exp(a_0)`` with ``a_0`` frozen at the
+    current time, which is only valid for autonomous propensities.
     """
+    _check_no_time_varying(network, "delay_ssa")
     if not network.has_delays:
         # Falls back to the direct method for plain networks.
         return direct_method(

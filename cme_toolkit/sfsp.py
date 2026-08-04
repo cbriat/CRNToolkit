@@ -14,9 +14,16 @@ The convergence diagnostic is
 where ``r_out`` is the total outgoing rate evaluated at the projected
 stationary distribution and ``beta_n`` is a scaling that grows with the
 truncation (the paper recommends a bound on a Foster-Lyapunov function).
+
+Note that ``gamma_n`` is a *heuristic* stopping criterion with the default
+``beta_fn`` of this module, NOT a certified error bound of the kind that
+``FSPResult.leaked`` provides for transient FSP. It becomes a genuine bound
+only when ``beta_fn`` is derived from an actual Foster-Lyapunov drift
+condition for the network; see :mod:`cme_toolkit.foster_lyapunov`.
 """
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass
 from typing import Callable, Iterable
 
@@ -45,10 +52,26 @@ class SFSPResult:
         Truncation used.
     gamma : float
         Convergence factor ``r_out * beta_n`` at termination.
+
+        .. warning::
+           Unlike :attr:`cme_toolkit.fsp.FSPResult.leaked`, which is a
+           certified upper bound on the FSP error, ``gamma`` is a **heuristic
+           convergence diagnostic and not an error bound** whenever
+           ``certified`` is False. With the default ``beta_fn`` the factor
+           ``beta_n`` is ``max_x sum_k x_k`` over the truncation, which uses
+           none of the actual Foster-Lyapunov drift constants of the network.
+           It is a useful stopping criterion, but it certifies nothing. To
+           obtain the genuine bound of Gupta et al. (2017), supply
+           ``beta_fn`` derived from a real Foster-Lyapunov drift condition
+           (see :mod:`cme_toolkit.foster_lyapunov`).
     outflow_rate : float
         Total redirected-mass rate ``r_out`` at the projected stationary.
+        This quantity *is* computed exactly.
     iterations : int
         Number of truncation expansions performed.
+    certified : bool
+        True only if the user supplied a ``beta_fn``, i.e. ``gamma`` may be
+        a genuine error bound. False when the heuristic default was used.
     """
 
     p: np.ndarray
@@ -56,10 +79,22 @@ class SFSPResult:
     gamma: float
     outflow_rate: float
     iterations: int
+    certified: bool = False
 
 
 # ---------------------------------------------------------------------------
 # Stationary distribution of a single (already-built) generator
+
+
+_SINGULAR_MSG = (
+    "The generator is singular beyond the single redundancy expected of a "
+    "CTMC: the truncation is not irreducible under the sFSP redirection, so "
+    "the stationary distribution is not unique. Check that every state in "
+    "the truncation can reach the designated state (conservation laws such "
+    "as A <-> B split a rectangular truncation into disconnected level "
+    "sets; try truncation='trapezoidal', or pick a truncation compatible "
+    "with the network's conservation laws)."
+)
 
 
 def stationary_distribution(
@@ -67,13 +102,18 @@ def stationary_distribution(
     initial_guess: np.ndarray | None = None,
     method: str = "solve",
     tol: float = 1e-12,
+    check_convention: bool = True,
+    residual_tol: float = 1e-6,
 ) -> np.ndarray:
     """Solve ``A pi = 0`` with ``1^T pi = 1`` for a finite-state CTMC.
 
     Convention: ``A[i, j]`` is the rate from state ``j`` to state ``i``, so
-    column sums of ``A`` are zero and the stationary distribution lies in
-    the *right* nullspace of ``A`` (equivalently, the left nullspace of
-    ``A^T``).
+    **column** sums of ``A`` are zero and the stationary distribution lies
+    in the *right* nullspace of ``A`` (equivalently, the left nullspace of
+    ``A^T``). Much of the CTMC literature uses the transposed (row-source)
+    convention; passing a transposed generator here would return a
+    normalized, plausible-looking but entirely wrong vector, so the column
+    sums are checked on entry unless ``check_convention`` is False.
 
     Parameters
     ----------
@@ -88,14 +128,44 @@ def stationary_distribution(
         with eigenvalue closest to zero.
     tol : float
         Tolerance for the iterative solver.
+    check_convention : bool
+        Verify that the column sums of ``A`` vanish, catching a generator
+        supplied in the row-source convention.
+    residual_tol : float
+        The solution is rejected if the scaled residual
+        ``||A pi||_inf / ||A||_inf`` exceeds this value.
 
     Returns
     -------
     pi : ndarray, shape (N,)
         Non-negative entries summing to 1.
+
+    Raises
+    ------
+    RuntimeError
+        If ``A`` is singular beyond the single expected redundancy (the
+        truncation is not irreducible), or if the computed vector fails the
+        residual check.
+    ValueError
+        If ``A`` is not square, or its column sums are not zero.
     """
     A = A.tocsr()
+    if A.shape[0] != A.shape[1]:
+        raise ValueError(f"A must be square; got shape {A.shape}.")
     n = A.shape[0]
+
+    scale = float(abs(A).sum(axis=0).max()) if A.nnz else 0.0
+    if check_convention and scale > 0:
+        col_defect = float(np.abs(np.asarray(A.sum(axis=0)).ravel()).max())
+        if col_defect > 1e-8 * scale:
+            raise ValueError(
+                f"The columns of A do not sum to zero (max |column sum| = "
+                f"{col_defect:g}, matrix scale {scale:g}). This function "
+                "uses the column-source convention A[i, j] = rate j -> i, as "
+                "produced by build_generator. If your generator uses the "
+                "row-source convention, pass A.T (or set "
+                "check_convention=False if the defect is intentional)."
+            )
 
     if method == "solve":
         # Replace one row of A by 1^T (normalization), set RHS entry to 1.
@@ -110,7 +180,18 @@ def stationary_distribution(
         A_aug[replace_row, :] = 1.0
         rhs = np.zeros(n)
         rhs[replace_row] = 1.0
-        pi = spla.spsolve(A_aug.tocsr(), rhs)
+        # A rank-deficient system makes spsolve emit a MatrixRankWarning and
+        # return an all-NaN vector. Left unchecked the NaNs propagate through
+        # the normalization below (``nan <= 0`` is False, and np.clip keeps
+        # NaN), so the caller receives a silent all-NaN "distribution".
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", spla.MatrixRankWarning)
+            try:
+                pi = spla.spsolve(A_aug.tocsr(), rhs)
+            except spla.MatrixRankWarning:
+                raise RuntimeError(_SINGULAR_MSG) from None
+        if not np.all(np.isfinite(pi)):
+            raise RuntimeError(_SINGULAR_MSG)
     elif method == "eigs":
         try:
             v0 = initial_guess
@@ -122,29 +203,67 @@ def stationary_distribution(
             # Find eigenvector of A with smallest-magnitude eigenvalue.
             # A is singular, so shift-invert with sigma=0 fails; use a tiny
             # shift.
-            vals, vecs = spla.eigs(
-                A,
-                k=1,
-                sigma=1e-10,
-                v0=v0,
-                tol=tol,
-                maxiter=10 * n,
-            )
+            with warnings.catch_warnings():
+                # For tiny N, ARPACK warns and then refuses (k >= N - 1);
+                # the fallback below handles it, so don't alarm the user.
+                warnings.simplefilter("ignore", RuntimeWarning)
+                vals, vecs = spla.eigs(
+                    A,
+                    k=1,
+                    sigma=1e-10,
+                    v0=v0,
+                    tol=tol,
+                    maxiter=10 * n,
+                )
+            # The eigenvalue must be the zero one; anything else means we
+            # converged to the wrong end of the spectrum.
+            if abs(vals[0]) > 1e-6 * max(scale, 1.0):
+                raise RuntimeError(
+                    f"eigs converged to eigenvalue {vals[0]:g}, which is not "
+                    f"zero relative to ||A||_1 = {scale:g}."
+                )
             pi = np.real(vecs[:, 0])
-        except (spla.ArpackNoConvergence, RuntimeError):
-            return stationary_distribution(A, initial_guess, method="solve",
-                                           tol=tol)
+        except (spla.ArpackNoConvergence, RuntimeError, TypeError,
+                ValueError):
+            # ARPACK also refuses k >= N - 1 outright (TypeError) for very
+            # small N, and rejects some shapes with ValueError; the direct
+            # solve handles all of these.
+            return stationary_distribution(
+                A, initial_guess, method="solve", tol=tol,
+                check_convention=False, residual_tol=residual_tol,
+            )
     else:
         raise ValueError(f"Unknown method '{method}'.")
 
-    # Normalize and clip tiny negative numerical noise.
+    if not np.all(np.isfinite(pi)):
+        raise RuntimeError(_SINGULAR_MSG)
+
+    # Normalize and clip tiny negative numerical noise. Anything more than
+    # numerical noise indicates a bad solve, so check before clipping.
     if pi.sum() < 0:
         pi = -pi
+    neg = -min(float(pi.min()), 0.0)
+    if neg > 1e-8 * max(float(np.abs(pi).max()), 1e-300):
+        raise RuntimeError(
+            f"Stationary solver returned a vector with a significantly "
+            f"negative entry ({-neg:g}); the generator is likely not a valid "
+            "irreducible CTMC generator on this truncation."
+        )
     pi = np.clip(pi, 0, None)
     total = pi.sum()
     if total <= 0:
         raise RuntimeError("Stationary solver returned a zero vector.")
-    return pi / total
+    pi = pi / total
+
+    # Residual check: pi must actually lie in the nullspace of A.
+    if scale > 0:
+        resid = float(np.abs(A @ pi).max()) / scale
+        if resid > residual_tol:
+            raise RuntimeError(
+                f"Stationary solve failed the residual check: "
+                f"||A pi||_inf / ||A||_inf = {resid:g} > {residual_tol:g}."
+            )
+    return pi
 
 
 # ---------------------------------------------------------------------------
@@ -175,6 +294,14 @@ def solve_sfsp(
         State to which all outgoing transitions are redirected.
     tolerance : float
         Stop when the convergence factor ``gamma`` falls below this value.
+
+        .. warning::
+           Despite the name, this is **not** a certified error tolerance
+           unless ``beta_fn`` is supplied (see below). With the default
+           ``beta_fn`` the returned ``gamma`` is a heuristic convergence
+           diagnostic only; the true L1 error may be larger. Contrast
+           :func:`cme_toolkit.fsp.solve_fsp`, whose ``leaked`` is a genuine
+           certified bound.
     truncation : {'rectangular', 'trapezoidal'}
         Family of truncations to expand through.
     initial_shape, max_shape, expansion_step : tuple, tuple, int
@@ -185,20 +312,33 @@ def solve_sfsp(
         ``initial_sum_high`` and grows by ``expansion_step`` each iteration.
     beta_fn : callable, optional
         Function ``state_space -> float`` defining the scaling that appears
-        in the convergence factor ``gamma = r_out * beta``. The default
-        is ``max_k max{x_k}`` over states in the truncation, which mimics
-        the linear Foster-Lyapunov bound recommended by Gupta et al.
+        in the convergence factor ``gamma = r_out * beta``. The default is
+        ``max_x sum_k x_k`` over the truncation: a heuristic stand-in that
+        merely *mimics* the shape of the linear Foster-Lyapunov bound of
+        Gupta et al., using none of the network's actual drift constants
+        ``(c, b)``. Supplying a ``beta_fn`` computed from a genuine
+        Foster-Lyapunov drift condition (see
+        :mod:`cme_toolkit.foster_lyapunov`) is what turns ``gamma`` into a
+        real bound; doing so sets ``SFSPResult.certified`` to True.
     max_iterations : int
-        Hard cap on the number of expansions.
+        Hard cap on the number of expansions. Must be >= 1.
     verbose : bool
         Print progress.
 
     Returns
     -------
     SFSPResult
+
+    Notes
+    -----
+    ``SFSPResult.gamma`` is a convergence diagnostic, not a certified error
+    bound, unless ``beta_fn`` comes from a genuine Foster-Lyapunov bound.
+    See the warning on ``tolerance`` above.
     """
     d = network.num_species
     designated_state = np.asarray(designated_state, dtype=np.int64)
+    if max_iterations < 1:
+        raise ValueError("max_iterations must be >= 1.")
 
     if truncation == "rectangular":
         if initial_shape is None:
@@ -224,11 +364,13 @@ def solve_sfsp(
     else:
         raise ValueError(f"Unknown truncation '{truncation}'.")
 
+    certified = beta_fn is not None
     if beta_fn is None:
         beta_fn = _default_beta
 
     prev_pi: np.ndarray | None = None
     prev_states: np.ndarray | None = None
+    gamma = float("nan")
 
     for it, state_space in enumerate(space_iter):
         if state_space.index(designated_state) < 0:
@@ -268,6 +410,7 @@ def solve_sfsp(
                 gamma=gamma,
                 outflow_rate=r_out,
                 iterations=it,
+                certified=certified,
             )
 
         prev_pi = pi
@@ -332,6 +475,11 @@ def _default_beta(state_space: StateSpace) -> float:
     """Default ``beta_n``: the maximum component sum reachable in the
     truncation, mimicking ``|<v, x>|`` for the linear Foster-Lyapunov
     function with v = 1. See Remark 3.3 in Gupta et al. (2017).
+
+    This is a heuristic: it uses only the geometry of the truncation and
+    none of the network's Foster-Lyapunov drift constants ``(c, b)``, so
+    ``gamma = r_out * beta`` computed from it carries no guarantee. Pass an
+    explicit ``beta_fn`` to :func:`solve_sfsp` for a certified factor.
     """
     states = state_space.all_states()
     if states.size == 0:

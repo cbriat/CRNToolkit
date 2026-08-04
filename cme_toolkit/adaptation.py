@@ -30,10 +30,10 @@ from dataclasses import dataclass, field
 from .network import ReactionNetwork
 from .crn_structure import CRNStructure, crn_structure
 from .acr import (
-    ACRResult, ACRIntegrator, construct_acr_integrator, test_acr,
+    ACRResult, ACRIntegrator, construct_acr_integrator, check_acr,
 )
 from .rpa import (
-    RPAResult, RPAIntegrator, construct_rpa_integrator, test_rpa,
+    RPAResult, RPAIntegrator, construct_rpa_integrator, check_rpa,
 )
 
 
@@ -102,7 +102,7 @@ def analyze_adaptation(
 
     # ACR.
     try:
-        acr = test_acr(network)
+        acr = check_acr(network)
     except Exception:
         acr = None
     acr_integrator = None
@@ -118,12 +118,12 @@ def analyze_adaptation(
     rpa_int_det = None
     rpa_int_sto = None
     try:
-        rpa_det = test_rpa(network, output_species=output_species,
+        rpa_det = check_rpa(network, output_species=output_species,
                            setting="deterministic")
     except Exception:
         pass
     try:
-        rpa_sto = test_rpa(network, output_species=output_species,
+        rpa_sto = check_rpa(network, output_species=output_species,
                            setting="stochastic")
     except Exception:
         pass

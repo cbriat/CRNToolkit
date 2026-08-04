@@ -109,6 +109,15 @@ class TensorOperator:
             if designated_state is None:
                 raise ValueError("SFSP boundary requires designated_state.")
             self._designated_state = np.asarray(designated_state, dtype=np.int64)
+            if self._designated_state.shape != (self.dim,):
+                raise ValueError(
+                    f"designated_state has shape "
+                    f"{self._designated_state.shape}, expected ({self.dim},)."
+                )
+            if np.any(self._designated_state < 0) or np.any(
+                self._designated_state >= np.array(self.shape)
+            ):
+                raise ValueError("designated_state is not in the truncation.")
             self._designated_idx = int(np.ravel_multi_index(
                 self._designated_state, self.shape
             ))
@@ -162,10 +171,13 @@ class TensorOperator:
                 g = int(rxn.stoich[k])
                 n = self.shape[k]
                 mask = np.ones(n, dtype=bool)
+                # ``max(..., 0)`` matters when |g| >= n: a bare ``n - g``
+                # would be negative and the slice would wrap around, leaving
+                # in-range flags on sources whose shift is outside the box.
                 if g > 0:
-                    mask[n - g:] = False
+                    mask[max(n - g, 0):] = False
                 elif g < 0:
-                    mask[: -g] = False
+                    mask[: min(-g, n)] = False
                 keep_masks.append(mask)
 
             out.append(
@@ -380,6 +392,17 @@ def solve_fsp_tensor(
 
     d = network.num_species
     x0 = np.asarray(initial_state, dtype=np.int64)
+    if x0.shape != (d,):
+        raise ValueError(
+            f"initial_state has shape {x0.shape}, expected ({d},)."
+        )
+    if np.any(x0 < 0):
+        raise ValueError(
+            f"initial_state must have non-negative entries; got "
+            f"{x0.tolist()}."
+        )
+    if max_iterations < 1:
+        raise ValueError("max_iterations must be >= 1.")
     shape = list(initial_shape) if initial_shape is not None else [
         max(int(2 * v), 4) for v in x0
     ]

@@ -20,18 +20,13 @@ from __future__ import annotations
 
 import numpy as np
 
-# Matplotlib is an optional dependency; import lazily so the visualization
-# module can be imported on minimal installs without crashing the package.
 from .statespace import RectangularStateSpace, StateSpace
 from .fsp import marginals as _marginals
 
-try:                               # pragma: no cover - import-time only
-    import matplotlib.pyplot as plt
-    from matplotlib import cm
-    from mpl_toolkits.mplot3d import Axes3D     # noqa: F401 - registers 3D
-    _HAVE_MPL = True
-except Exception:                  # pragma: no cover
-    _HAVE_MPL = False
+# Matplotlib is an optional dependency and an expensive one to import, so it
+# is pulled in on first use rather than at module scope. Importing this
+# module (and therefore the package) must not drag in pyplot.
+_plt = None
 
 
 # Matlab "gem" / parula-like default colour cycle (the user's requested
@@ -43,10 +38,35 @@ _MATLAB_GEM = [
 
 
 def _require_mpl():
-    if not _HAVE_MPL:
+    """Import ``matplotlib.pyplot`` on first use and return the module.
+
+    Raises ``ImportError`` with an install hint only when matplotlib is
+    genuinely absent. Any other failure (a broken backend, a missing
+    display, a corrupt font cache) is propagated unchanged so the user
+    sees the real cause instead of a misleading "install matplotlib".
+    """
+    global _plt
+    if _plt is not None:
+        return _plt
+    try:
+        import matplotlib.pyplot as plt
+        from mpl_toolkits.mplot3d import Axes3D   # noqa: F401 - registers 3D
+    except ImportError as exc:
         raise ImportError(
             "Plotting requires matplotlib. Install with "
-            "`pip install matplotlib`.")
+            "`pip install matplotlib`.") from exc
+    _plt = plt
+    return _plt
+
+
+def _colormap(name):
+    """Look up a colormap by name.
+
+    ``matplotlib.cm.get_cmap`` was removed in matplotlib 3.9; the
+    ``matplotlib.colormaps`` registry (3.5+) is the supported spelling.
+    """
+    import matplotlib
+    return matplotlib.colormaps[name]
 
 
 # ---------------------------------------------------------------------------
@@ -72,6 +92,8 @@ def plot_distribution_waterfall(
     figsize=(8.5, 5.5),
     xlim=None,
     zlim=None,
+    zscale: str = "full",
+    zclip_percentile: float = 99.0,
     title: str | None = None,
 ):
     """Plot a family of 1-D distributions ``p(x; t)`` as a 3-D waterfall.
@@ -101,8 +123,10 @@ def plot_distribution_waterfall(
         Pass to interpret ``distributions`` rows as joint probability
         vectors.
     species_name : str, optional
-        Label for the ``x`` axis (defaults to the species name in
-        ``state_space``, or "x").
+        Label for the ``x`` axis. Defaults to ``"x[<species_index>]"``
+        when a ``state_space`` is supplied and to ``"x"`` otherwise.
+        (State-space objects do not carry species names; pass this
+        explicitly to label the axis with a species name.)
     cmap : str
         Matplotlib colormap; curves are coloured by their time index.
     alpha, linewidth, fill : float, float, bool
@@ -115,18 +139,30 @@ def plot_distribution_waterfall(
     xlim : (xlo, xhi), optional
         Clip the ``x`` axis (avoids long trailing zeros from FSP padding).
     zlim : (0, zhi), optional
-        Clip the probability axis. By default the z-axis is the 99-th
-        percentile of the curves excluding the first time point, which
-        prevents a delta-like initial distribution from dominating the
-        scale; pass an explicit value (or ``(0, None)`` to disable
-        clipping) to override.
+        Explicit upper limit for the probability axis. By default the
+        axis spans the full height of the data, ``Y.max() * 1.05``, so
+        no curve is ever drawn shorter than it really is. Pass
+        ``zlim=(0, None)`` for the same default explicitly.
+    zscale : {'full', 'percentile'}
+        How the default z-axis limit is chosen when ``zlim`` is None.
+        ``'full'`` (the default) uses the true maximum. ``'percentile'``
+        sets the axis to ``zclip_percentile`` of the curves after the
+        first time point, which stops a delta-like initial slice from
+        dominating the scale; curves taller than the limit are drawn at
+        their true height and simply run off the top of the axes rather
+        than being silently flattened.
+    zclip_percentile : float
+        Percentile used by ``zscale='percentile'``.
     title : str, optional
 
     Returns
     -------
     matplotlib.axes.Axes3D
     """
-    _require_mpl()
+    plt = _require_mpl()
+    if zscale not in ("full", "percentile"):
+        raise ValueError(
+            f"zscale must be 'full' or 'percentile', got {zscale!r}.")
     P = np.asarray(distributions, dtype=float)
     times = np.asarray(times, dtype=float)
     if P.ndim != 2:
@@ -149,12 +185,7 @@ def plot_distribution_waterfall(
         if x is None:
             x = np.arange(max_len)
         if species_name is None:
-            try:
-                species_name = (state_space.species[species_index]
-                                if hasattr(state_space, "species")
-                                else f"x[{species_index}]")
-            except Exception:
-                species_name = f"x[{species_index}]"
+            species_name = f"x[{species_index}]"
     else:
         if x is None:
             x = np.arange(P.shape[1])
@@ -163,6 +194,10 @@ def plot_distribution_waterfall(
             species_name = "x"
 
     x = np.asarray(x, dtype=float)
+    if x.ndim != 1 or len(x) != Y.shape[1]:
+        raise ValueError(
+            f"x has {x.size} entries but the distributions have "
+            f"{Y.shape[1]} columns.")
     if xlim is not None:
         sel = (x >= xlim[0]) & (x <= xlim[1])
         x = x[sel]
@@ -174,20 +209,27 @@ def plot_distribution_waterfall(
     else:
         fig = ax.figure
 
-    colours = cm.get_cmap(cmap)(np.linspace(0.08, 0.92, len(times)))
-    if zlim is None:
-        # Auto: clip to the 99th percentile of curves after t > 0 so a
-        # delta-like initial slice doesn't dominate the scale.
+    colours = _colormap(cmap)(np.linspace(0.08, 0.92, len(times)))
+    # The z limit only sets the *axis*; the curves are always drawn at
+    # their true height. Clipping the data instead (as an earlier version
+    # did) silently rescaled every peak, because the peaks are exactly the
+    # entries above a high percentile.
+    full_max = float(Y.max() * 1.05) if Y.size else 1.0
+    if zlim is not None and zlim[1] is not None:
+        zmax = float(zlim[1])
+    elif zscale == "percentile":
+        # Ignore the first time point so a delta-like initial slice does
+        # not dominate the scale.
         ref = Y[1:] if Y.shape[0] > 1 else Y
-        z_hi = float(np.percentile(ref, 99)) if ref.size else 1.0
+        z_hi = float(np.percentile(ref, zclip_percentile)) if ref.size else 1.0
         zmax = max(z_hi * 1.15, 1e-6)
     else:
-        zmax = float(zlim[1]) if zlim[1] is not None else float(Y.max() * 1.05)
+        zmax = full_max
+    zmax = max(zmax, 1e-12)
     for k, t in enumerate(times):
         col = colours[k]
-        # Curve in the plane y = t at height p(x; t), clipped to zmax so
-        # the polygon stays within the axes.
-        Yk = np.minimum(Y[k], zmax)
+        # Curve in the plane y = t at height p(x; t).
+        Yk = Y[k]
         ax.plot(x, np.full_like(x, t, dtype=float), Yk,
                 color=col, lw=linewidth, alpha=min(1.0, alpha + 0.05))
         if fill:
@@ -250,6 +292,9 @@ def plot_joint_heatmap(
     species_indices : (i, j)
         Which species are on the x- and y-axes when marginalising.
     species_names : (str, str), optional
+        Axis labels. Defaults to ``"x[i]"`` / ``"x[j]"``; state-space
+        objects do not carry species names, so pass this explicitly to
+        label the axes with species names.
     cmap : str
         Matplotlib colormap for the heatmap.
     log_color : bool
@@ -272,7 +317,7 @@ def plot_joint_heatmap(
     dict with keys ``"fig"``, ``"ax_heatmap"``, ``"ax_top"``,
     ``"ax_right"``, ``"image"`` (the AxesImage).
     """
-    _require_mpl()
+    plt = _require_mpl()
 
     # ---- assemble the 2-D joint ------------------------------------------
     if state_space is not None:
@@ -303,12 +348,6 @@ def plot_joint_heatmap(
             # whether i<j or i>j in the original ordering.
             if species_indices[0] > species_indices[1]:
                 J = J.T
-        if species_names is None and hasattr(state_space, "species"):
-            try:
-                species_names = (state_space.species[species_indices[0]],
-                                 state_space.species[species_indices[1]])
-            except Exception:
-                species_names = None
     else:
         J = np.asarray(joint, dtype=float)
         if J.ndim != 2:
@@ -320,12 +359,17 @@ def plot_joint_heatmap(
     x_name, y_name = species_names
 
     # ---- crop optionally --------------------------------------------------
+    # The marginals are computed from the *uncropped* joint and only then
+    # sliced for display, so a bar labelled p(x) really is p(x) and not the
+    # partial sum over the surviving columns.
     ni, nj = J.shape
     x_range = np.arange(ni)
     y_range = np.arange(nj)
+    mx_full = J.sum(axis=1)
+    my_full = J.sum(axis=0)
     if autocrop and (xlim is None or ylim is None):
-        mx = J.sum(axis=1)
-        my = J.sum(axis=0)
+        mx = mx_full
+        my = my_full
 
         def auto_range(m):
             total = m.sum()
@@ -346,13 +390,15 @@ def plot_joint_heatmap(
         xs = (x_range >= xlim[0]) & (x_range <= xlim[1])
         J = J[xs, :]
         x_range = x_range[xs]
+        mx_full = mx_full[xs]
     if ylim is not None:
         ys = (y_range >= ylim[0]) & (y_range <= ylim[1])
         J = J[:, ys]
         y_range = y_range[ys]
+        my_full = my_full[ys]
 
-    marg_x = J.sum(axis=1)
-    marg_y = J.sum(axis=0)
+    marg_x = mx_full
+    marg_y = my_full
 
     # ---- layout: heatmap + top + right + colourbar -----------------------
     from matplotlib.gridspec import GridSpec
@@ -373,8 +419,16 @@ def plot_joint_heatmap(
     if log_color:
         from matplotlib.colors import LogNorm
         pos = J[J > 0]
-        vmin = float(pos.min()) if pos.size else 1e-12
-        norm = LogNorm(vmin=vmin, vmax=float(J.max()))
+        if pos.size:
+            vmin = float(pos.min())
+            vmax = float(J.max())
+            # LogNorm rejects vmin == vmax (and a degenerate all-zero
+            # array); widen the range rather than raising at draw time.
+            if not vmax > vmin:
+                vmax = vmin * 10.0
+        else:
+            vmin, vmax = 1e-12, 1.0
+        norm = LogNorm(vmin=vmin, vmax=vmax)
     extent = (float(y_range.min()) - 0.5, float(y_range.max()) + 0.5,
               float(x_range.min()) - 0.5, float(x_range.max()) + 0.5)
     im = ax_heat.imshow(

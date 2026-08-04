@@ -192,6 +192,32 @@ def _connected_components(n_nodes: int, edges: list) -> list:
     return sorted(groups.values(), key=lambda g: g[0])
 
 
+def _linkage_class_deficiencies(linkage_classes, pairs, S) -> list:
+    """Per-linkage-class deficiencies ``delta_l = n_l - 1 - s_l``.
+
+    ``s_l`` is the rank of the stoichiometric subspace spanned by the
+    reactions whose two endpoints both lie in linkage class ``l``
+    (equivalently, by all reactions of that linkage class, since a
+    linkage class is a connected component).
+
+    Lives here rather than in :mod:`cme_toolkit.crn_properties` so that
+    :func:`_deficiency_one_verdict` can use it without creating an
+    import cycle; ``crn_properties.linkage_class_deficiencies`` is the
+    public wrapper.
+    """
+    out = []
+    for lc in linkage_classes:
+        lc_set = set(lc)
+        cols = [k for k, (a, b) in enumerate(pairs)
+                if a in lc_set and b in lc_set]
+        if cols and S.size:
+            s_l = int(np.linalg.matrix_rank(S[:, cols]))
+        else:
+            s_l = 0
+        out.append(len(lc) - 1 - s_l)
+    return out
+
+
 def _tarjan_sccs(n_nodes: int, adj: list) -> list:
     """Tarjan's strongly-connected-components algorithm. ``adj[v]`` is
     the list of successors of node ``v``. Returns a list of SCCs as
@@ -303,7 +329,7 @@ def crn_structure(network: ReactionNetwork) -> CRNStructure:
     # Feinberg Deficiency Zero and Deficiency One Theorem verdicts.
     dzt = _deficiency_zero_verdict(delta, weakly_reversible)
     dot = _deficiency_one_verdict(delta, linkage_classes, sccs, scc_of,
-                                  is_terminal, weakly_reversible, S)
+                                  is_terminal, weakly_reversible, S, pairs)
 
     result = CRNStructure(
         complexes=complexes,
@@ -344,72 +370,76 @@ def _deficiency_zero_verdict(delta: int, weakly_reversible: bool) -> str:
 
 
 def _deficiency_one_verdict(delta: int, linkage_classes, sccs, scc_of,
-                            is_terminal, weakly_reversible, S) -> str:
+                            is_terminal, weakly_reversible, S,
+                            pairs) -> str:
     """Feinberg's Deficiency One Theorem (DOT).
 
-    Conditions (Feinberg 1987):
-    1. The deficiency of each linkage class is at most 1.
-    2. The sum of linkage-class deficiencies equals the network
-       deficiency.
-    3. Each linkage class contains exactly one terminal strong linkage
+    The theorem requires *all three* of the following (Feinberg 1987,
+    1995; Feinberg 2019 Thm 8.2.1):
+
+    1. ``delta_l <= 1`` for every linkage class ``l``;
+    2. ``sum_l delta_l == delta`` (the network deficiency);
+    3. every linkage class contains exactly one terminal strong linkage
        class.
 
-    When these hold, the network admits at most one positive
-    equilibrium per stoichiometric compatibility class; if it is also
-    weakly reversible, exactly one such equilibrium exists.
-    """
-    if delta != 1:
-        return ""
-    # Per-linkage-class deficiency: delta_l = n_l - 1 - rank(S_l)
-    per_lc_def = []
-    for lc in linkage_classes:
-        # Reactions belonging to this linkage class: those with both
-        # endpoints in lc. We don't have the per-reaction list directly,
-        # but the rank can be computed from the columns of S whose
-        # reactant complex lies in lc.
-        n_l = len(lc)
-        # Identify columns of S corresponding to reactions inside lc.
-        col_mask = []
-        for k in range(S.shape[1]):
-            # column k corresponds to one reaction; we need to know its
-            # reactant index. The caller should pass this in, but we
-            # approximate by checking: a reaction is inside lc iff at
-            # least one endpoint lies in lc (linkage classes are
-            # connected components, so the other endpoint must also be
-            # in lc).
-            col_mask.append(False)
-        # The exact rank requires the reaction index list, which we
-        # build by scanning the SCCs (since each LC partitions into
-        # SCCs).
-        # Heuristic fallback: assume the network passes the linkage-
-        # class condition; emit a softer verdict.
-        per_lc_def.append(None)
+    Note that the network deficiency itself is *not* required to be 1 --
+    the theorem applies whenever (1)-(3) hold, including ``delta > 1``.
 
-    # One terminal SCC per linkage class?
+    When the hypotheses hold, the network admits **at most one**
+    positive equilibrium per stoichiometric compatibility class; if it
+    is also weakly reversible, exactly one such equilibrium exists for
+    every choice of rate constants.
+
+    If any hypothesis fails the theorem is silent, and this function
+    says so explicitly rather than emitting a uniqueness claim. The
+    ``delta == 0`` case is left to :func:`_deficiency_zero_verdict`.
+    """
+    if delta == 0:
+        return ""    # covered by the (stronger) Deficiency Zero Theorem.
+
+    # Condition 1 & 2: per-linkage-class deficiencies.
+    per_lc_def = _linkage_class_deficiencies(linkage_classes, pairs, S)
+    cond_each_le_one = all(dl <= 1 for dl in per_lc_def)
+    cond_sum = sum(per_lc_def) == delta
+
+    # Condition 3: exactly one terminal strong linkage class per LC.
     lc_id_of = [None] * len(scc_of)
-    lc_index = {frozenset(lc): i for i, lc in enumerate(linkage_classes)}
-    for v in range(len(scc_of)):
-        for fs, i in lc_index.items():
-            if v in fs:
-                lc_id_of[v] = i
-                break
+    for i, lc in enumerate(linkage_classes):
+        for v in lc:
+            lc_id_of[v] = i
     terminal_count_per_lc = [0] * len(linkage_classes)
     for idx_scc, scc in enumerate(sccs):
         if is_terminal[idx_scc]:
-            lc_id = lc_id_of[scc[0]]
-            terminal_count_per_lc[lc_id] += 1
-    one_terminal_per_lc = all(c == 1 for c in terminal_count_per_lc)
+            terminal_count_per_lc[lc_id_of[scc[0]]] += 1
+    cond_one_terminal = all(c == 1 for c in terminal_count_per_lc)
 
-    if weakly_reversible and one_terminal_per_lc:
-        return ("network is weakly reversible with deficiency 1 and one "
+    if cond_each_le_one and cond_sum and cond_one_terminal:
+        if weakly_reversible:
+            return (f"deficiency {delta} with per-linkage-class deficiencies "
+                    f"{per_lc_def} (each <= 1, summing to {delta}) and one "
+                    "terminal strong-linkage class per linkage class; the "
+                    "network is weakly reversible, so by the Deficiency One "
+                    "Theorem there is exactly one positive equilibrium in "
+                    "each stoichiometric compatibility class.")
+        return (f"deficiency {delta} with per-linkage-class deficiencies "
+                f"{per_lc_def} (each <= 1, summing to {delta}) and one "
                 "terminal strong-linkage class per linkage class: by the "
-                "Deficiency One Theorem there is exactly one positive "
-                "equilibrium in each stoichiometric compatibility class.")
-    if one_terminal_per_lc:
-        return ("deficiency 1 with one terminal strong-linkage class per "
-                "linkage class: by the Deficiency One Theorem there is at "
-                "most one positive equilibrium in each stoichiometric "
-                "compatibility class.")
-    return ("deficiency 1 but the Deficiency One Theorem hypotheses are "
-            "not met (some linkage class has multiple terminal strong-"
-            "linkage classes); the theorem gives no conclusion.")
+                "Deficiency One Theorem there is at most one positive "
+                "equilibrium in each stoichiometric compatibility class "
+                "(existence is not asserted).")
+
+    failed = []
+    if not cond_each_le_one:
+        failed.append(f"some linkage class has deficiency > 1 "
+                      f"(delta_l = {per_lc_def})")
+    if not cond_sum:
+        failed.append(f"sum of linkage-class deficiencies "
+                      f"{sum(per_lc_def)} != network deficiency {delta} "
+                      f"(delta_l = {per_lc_def})")
+    if not cond_one_terminal:
+        failed.append("some linkage class does not have exactly one "
+                      "terminal strong-linkage class "
+                      f"(counts = {terminal_count_per_lc})")
+    return (f"deficiency {delta}, but the Deficiency One Theorem hypotheses "
+            f"are NOT met ({'; '.join(failed)}); the theorem gives no "
+            "conclusion about the number of positive equilibria.")

@@ -49,6 +49,8 @@ This module requires SymPy.
 """
 from __future__ import annotations
 
+import multiprocessing as _mp
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Iterable
 
@@ -80,10 +82,16 @@ class RPAPolynomialResult:
     Attributes
     ----------
     is_rpa : bool or None
-        True if an RPA polynomial of the form ``g(x_i, x_j) * (x_i - c)``
-        was found; False if no such polynomial exists; None if the
-        algorithm was inconclusive (e.g. Grobner-basis computation
-        timed out or did not terminate).
+        True only if **all** of the following were verified: an RPA
+        polynomial of the form ``g(x_i, x_j) * (x_i - c)`` was found;
+        the pairing function ``g`` is sign-definite on the positive
+        orthant; and the setpoint ``c`` is provably independent of every
+        parameter in ``perturbations`` (``d c / d p = 0``), which is
+        non-empty. False if no such polynomial exists or if ``c``
+        demonstrably responds to a named perturbation. None if the
+        algorithm was inconclusive (Grobner-basis computation failed,
+        timed out, was refused by a size guard, or the sign of ``g``
+        could not be established).
     rpa_candidate : str
         The species $x_i$ being tested for RPA.
     aux_species : str
@@ -97,6 +105,20 @@ class RPAPolynomialResult:
         The setpoint $c$ such that $\\rho$ has a factor $(x_i - c)$.
     pairing_function : sympy.Expr or None
         The factor $g(x_i, x_j)$.
+    pairing_sign : int or None
+        ``+1`` / ``-1`` if the pairing function was shown to be
+        sign-definite on the positive orthant, ``None`` if its sign
+        could not be established. If ``g`` vanishes somewhere on the
+        positive steady-state variety the certificate is void, so
+        ``is_rpa`` is never True with ``pairing_sign is None``.
+    perturbations : tuple
+        The parameters $p$ with respect to which invariance of the
+        setpoint was actually checked (``d c / d p = 0``). This is the
+        *scope* of the certificate: RPA is claimed only against these
+        perturbations.
+    sensitive_parameters : tuple
+        The rate constants the setpoint genuinely depends on. The
+        setpoint is **not** robust to these.
     detail : str
         Human-readable summary of the verdict.
     """
@@ -107,6 +129,9 @@ class RPAPolynomialResult:
     setpoint: object = None
     pairing_function: object = None
     detail: str = ""
+    pairing_sign: int | None = None
+    perturbations: tuple = ()
+    sensitive_parameters: tuple = ()
 
     def summary(self) -> str:
         lines = ["Araujo-Liotta RPA polynomial extraction",
@@ -119,7 +144,15 @@ class RPAPolynomialResult:
         if self.setpoint is not None:
             lines.append(f"  setpoint c       : {self.setpoint}")
         if self.pairing_function is not None:
-            lines.append(f"  pairing g(x,y)   : {self.pairing_function}")
+            lines.append(f"  pairing g(x,y)   : {self.pairing_function} "
+                         f"(sign {self.pairing_sign})")
+        if self.perturbations:
+            lines.append("  robust to        : "
+                         + ", ".join(str(p) for p in self.perturbations))
+        if self.sensitive_parameters:
+            lines.append("  depends on       : "
+                         + ", ".join(str(p)
+                                     for p in self.sensitive_parameters))
         if self.detail:
             lines.append(f"  {self.detail}")
         return "\n".join(lines)
@@ -147,10 +180,23 @@ def rre_symbolic(
         Map from species name to SymPy symbol. By default, every
         species gets a positive Symbol named after itself.
     rate_constants : dict, optional
-        Map from reaction name (or index) to a SymPy symbol or numeric
-        value for its rate constant. By default, every reaction's
-        ``rate_constant`` field is used if numeric, else a symbol
-        named after the reaction (or ``k_<index>``) is created.
+        Map from reaction index, or from reaction *name* when that name
+        is unique in the network, to a SymPy symbol or numeric value
+        for its rate constant.
+
+        By default a fresh **symbol** is always created, named after the
+        reaction (or ``k_<index>``); the numeric ``rxn.rate_constant``
+        field is deliberately *not* substituted, because the whole point
+        of the method is to obtain the setpoint as an expression in the
+        rate constants. Pass ``rate_constants={i: value}`` to pin
+        individual reactions to numbers.
+
+        Reaction names are not unique -- ``add_mass_action``
+        auto-generates a label from the stoichiometry, so two isozymes
+        ``A -> B`` with different rate constants share it. Names that
+        occur more than once are disambiguated to ``<name>_<index>`` so
+        that each reaction gets its own symbol; collapsing them onto one
+        symbol silently merges two reactions.
 
     Returns
     -------
@@ -172,16 +218,20 @@ def rre_symbolic(
     rate_syms = []
     if rate_constants is None:
         rate_constants = {}
+    # Reaction names are not unique (auto-generated labels collide for
+    # isozymes), so disambiguate duplicates before minting symbols.
+    name_counts = Counter(rxn.name for rxn in network.reactions if rxn.name)
     for k, rxn in enumerate(network.reactions):
+        unique_name = bool(rxn.name) and name_counts[rxn.name] == 1
         key_name = rxn.name if rxn.name else f"k_{k}"
-        key_idx = k
-        if key_name in rate_constants:
+        if k in rate_constants:
+            rate_syms.append(rate_constants[k])
+        elif unique_name and key_name in rate_constants:
             rate_syms.append(rate_constants[key_name])
-        elif key_idx in rate_constants:
-            rate_syms.append(rate_constants[key_idx])
         else:
-            # Use a symbol named after the reaction (or k_<index>).
-            rate_syms.append(_sp.Symbol(key_name, positive=True))
+            sym_name = key_name if unique_name or not rxn.name \
+                else f"{key_name}_{k}"
+            rate_syms.append(_sp.Symbol(sym_name, positive=True))
     # Build each f_i = sum_k S[i, k] * rate_k * prod_j x_j^{nu^-_jk}.
     S = network.stoichiometry_matrix
     nu_in = network.reactant_matrix
@@ -292,6 +342,178 @@ def extract_setpoint(poly, rpa_var, aux_var):
 
 
 # ---------------------------------------------------------------------------
+# Guards: sign-definiteness, size limits, Grobner timeout
+# ---------------------------------------------------------------------------
+
+
+def _definite_sign(expr):
+    """Return +1/-1 if ``expr`` is provably positive/negative, else None."""
+    expr = _sp.simplify(expr)
+    if expr.is_positive:
+        return 1
+    if expr.is_negative:
+        return -1
+    return None
+
+
+def _sign_definite_on_positive_orthant(expr, species_syms):
+    """Return +1/-1 if ``expr`` is provably sign-definite (and nonzero)
+    for all strictly positive values of ``species_syms`` and all
+    strictly positive rate constants; None if undetermined.
+
+    A sufficient condition is that, written as a polynomial in the
+    species, every coefficient has the same (provable) sign: a sum of
+    positive monomials with positive coefficients cannot vanish on the
+    positive orthant. This is conservative -- undetermined is reported
+    rather than guessed -- because the Araujo-Liotta certificate is void
+    wherever the pairing function vanishes on the positive steady-state
+    variety.
+    """
+    expr = _sp.expand(expr)
+    if expr == 0:
+        return None
+    present = [s for s in species_syms if expr.has(s)]
+    if not present:
+        return _definite_sign(expr)
+    try:
+        poly = _sp.Poly(expr, *present)
+    except (_sp.PolynomialError, _sp.GeneratorsNeeded):   # pragma: no cover
+        return None
+    signs = set()
+    for coeff in poly.coeffs():
+        s = _definite_sign(coeff)
+        if s is None:
+            return None
+        signs.add(s)
+    return signs.pop() if len(signs) == 1 else None
+
+
+def _groebner_worker(polys, var_order, order, queue):   # pragma: no cover
+    """Module-level worker so it survives the ``spawn`` start method."""
+    try:
+        import sympy as sp
+        queue.put(("ok", list(sp.groebner(polys, *var_order, order=order))))
+    except Exception as exc:
+        queue.put(("error", repr(exc)))
+
+
+def _groebner_with_timeout(polys, var_order, order, timeout):
+    """Compute a Grobner basis, enforcing ``timeout`` (seconds) with a
+    worker process when one is requested.
+
+    Returns ``(status, payload)`` where status is ``"ok"`` (payload is
+    the list of generators), ``"timeout"`` or ``"error"`` (payload is a
+    message). SymPy has no interruptible Grobner engine, so a separate
+    process that can be terminated is the only way to bound the cost.
+    """
+    if timeout is None:
+        try:
+            return "ok", list(_sp.groebner(polys, *var_order, order=order))
+        except Exception as exc:
+            return "error", repr(exc)
+    ctx = _mp.get_context("spawn")
+    queue = ctx.Queue()
+    proc = ctx.Process(target=_groebner_worker,
+                       args=(list(polys), list(var_order), order, queue))
+    proc.start()
+    proc.join(timeout)
+    if proc.is_alive():
+        proc.terminate()
+        proc.join()
+        return "timeout", f"Grobner basis exceeded the {timeout}s budget."
+    try:
+        status, payload = queue.get_nowait()
+    except Exception:
+        return "error", "Grobner worker exited without producing a result."
+    return status, payload
+
+
+def _influencers_of(network: ReactionNetwork, target: int) -> set:
+    """Species that can influence ``target`` through the network, i.e.
+    ``{v : v ->* target}`` in the species-influence digraph, plus
+    ``target`` itself.
+
+    There is an edge ``u -> v`` whenever some reaction reads ``u`` (has
+    it as a substrate, so its rate depends on ``x_u``) and changes
+    ``v``.
+    """
+    d = network.num_species
+    nu_in = network.reactant_matrix
+    S = network.stoichiometry_matrix
+    preds = {v: set() for v in range(d)}
+    for k in range(network.num_reactions):
+        readers = [u for u in range(d) if int(nu_in[u, k]) > 0]
+        changed = [v for v in range(d) if int(S[v, k]) != 0]
+        for v in changed:
+            preds[v].update(readers)
+    seen = {target}
+    stack = [target]
+    while stack:
+        v = stack.pop()
+        for u in preds[v]:
+            if u not in seen:
+                seen.add(u)
+                stack.append(u)
+    return seen
+
+
+def _relevant_reactions(network: ReactionNetwork, target: int) -> set:
+    """Indices of reactions whose rate constant can influence
+    ``x_target`` at all.
+
+    A perturbation that cannot reach the candidate species makes
+    "invariance under it" vacuously true -- this is how two entirely
+    decoupled subnetworks would otherwise each certify RPA against the
+    other's rate constants. Reaction ``k`` is relevant iff it changes
+    some species that can influence ``target``.
+    """
+    influencers = _influencers_of(network, target)
+    S = network.stoichiometry_matrix
+    out = set()
+    for k in range(network.num_reactions):
+        changed = {v for v in range(network.num_species) if int(S[v, k]) != 0}
+        if changed & influencers:
+            out.add(k)
+    return out
+
+
+def _conservation_laws_touching(network: ReactionNetwork, target: int) -> int:
+    """Number of independent conservation laws with a nonzero
+    coefficient on ``x_target``.
+
+    If this is positive, the value of a conserved total constrains
+    ``x_target`` directly, and invariance of the setpoint to that total
+    is exactly absolute concentration robustness: the same steady-state
+    value in every positive stoichiometric compatibility class. The test
+    (is row ``target`` of a basis of ``coker S`` nonzero?) does not
+    depend on the choice of basis.
+    """
+    S = np.asarray(network.stoichiometry_matrix)
+    d, K = S.shape
+    ST = _sp.Matrix(K, d, [int(v) for v in np.ravel(S.T)])
+    ns = ST.nullspace()
+    if not ns:
+        return 0
+    basis = _sp.Matrix.hstack(*ns)
+    row_nonzero = any(basis[target, a] != 0 for a in range(basis.cols))
+    return basis.cols if row_nonzero else 0
+
+
+def _total_degree(polys, species_syms) -> int:
+    """Highest total degree in the species among ``polys`` (0 if none)."""
+    deg = 0
+    for f in polys:
+        present = [s for s in species_syms if f.has(s)]
+        if not present:
+            continue
+        try:
+            deg = max(deg, int(_sp.Poly(f, *present).total_degree()))
+        except Exception:                               # pragma: no cover
+            return -1
+    return deg
+
+
+# ---------------------------------------------------------------------------
 # The main algorithm
 # ---------------------------------------------------------------------------
 
@@ -301,9 +523,11 @@ def compute_rpa_polynomial(
     rpa_candidate: str,
     aux_species: str,
     rate_constants: dict | None = None,
-    use_conservation_laws: bool = True,
+    perturbations: Iterable | None = None,
     order: str = "lex",
     timeout: float | None = None,
+    max_species: int = 12,
+    max_total_degree: int = 12,
 ) -> RPAPolynomialResult:
     """Compute the RPA polynomial of a network via Grobner-basis elimination.
 
@@ -323,19 +547,41 @@ def compute_rpa_polynomial(
         an "actuator" molecule in a feedback loop, or a diverter node
         in a feedforward circuit.
     rate_constants : dict, optional
-        Optional override of the rate-constant symbols.
-    use_conservation_laws : bool
-        If True, the function does NOT add conservation laws to the
-        ideal. (The paper's method works on the ideal of rate
-        polynomials alone.)
+        Optional override of the rate-constant symbols; see
+        :func:`rre_symbolic`.
+    perturbations : iterable, optional
+        The parameters $p$ the setpoint must be invariant to. Entries
+        may be SymPy symbols or rate-constant names. RPA is certified
+        only if ``d c / d p = 0`` for every one of them, verified
+        symbolically.
+
+        This is the defining property: a setpoint expression alone
+        certifies nothing, because ``c`` is allowed to depend on every
+        rate constant in the network, which is the *negation* of
+        adaptation. When ``perturbations`` is omitted the scope is
+        derived automatically as the rate constants the setpoint does
+        not contain, the invariance is still verified by differentiation,
+        and both the robust and the sensitive parameter sets are
+        reported on the result. A certificate whose scope is empty (the
+        setpoint responds to every rate constant) is reported as
+        ``is_rpa=False``.
     order : str
         Monomial ordering. Defaults to lexicographic with the
         elimination variables ordered last (the standard elimination
         ordering for the elimination ideal).
     timeout : float, optional
         Wall-clock seconds before the Grobner-basis computation is
-        aborted. Not enforced strictly in this implementation; SymPy
-        does not support timeouts natively.
+        aborted. Enforced by running SymPy in a worker process that is
+        terminated on expiry; the result is then ``is_rpa=None``. With
+        ``timeout=None`` the computation is unbounded (SymPy's Grobner
+        engine is not interruptible in-process).
+    max_species, max_total_degree : int
+        Refuse to start the elimination if the network has more species,
+        or the rate polynomials a higher total degree, than these
+        bounds. Grobner bases of mass-action ideals with symbolic rate
+        constants blow up doubly exponentially, and
+        :func:`scan_rpa_species` calls this ``n(n-1)`` times. Exceeding a
+        bound yields ``is_rpa=None``, never a guess.
 
     Returns
     -------
@@ -359,6 +605,22 @@ def compute_rpa_polynomial(
     x_i = name_to_sym[rpa_candidate]
     x_j = name_to_sym[aux_species]
 
+    # Size guards: refuse rather than run unboundedly.
+    if network.num_species > max_species:
+        return RPAPolynomialResult(
+            is_rpa=None, rpa_candidate=rpa_candidate,
+            aux_species=aux_species,
+            detail=f"refused: {network.num_species} species exceeds "
+                   f"max_species={max_species}; raise the bound explicitly "
+                   "to attempt the elimination.")
+    deg = _total_degree(f_polys, species_syms)
+    if deg < 0 or deg > max_total_degree:
+        return RPAPolynomialResult(
+            is_rpa=None, rpa_candidate=rpa_candidate,
+            aux_species=aux_species,
+            detail=f"refused: rate polynomials have total degree {deg}, "
+                   f"exceeding max_total_degree={max_total_degree}.")
+
     # Elimination ordering: put every variable except {x_i, x_j} first
     # in the variable list (these are the ones to be eliminated under
     # lex ordering). Then {x_j, x_i} last.
@@ -367,13 +629,18 @@ def compute_rpa_polynomial(
 
     # Compute the Grobner basis with the chosen variable order under
     # lex (the standard elimination ordering).
-    try:
-        G = _sp.groebner(f_polys, *var_order, order=order)
-    except Exception as e:
+    status, payload = _groebner_with_timeout(
+        f_polys, var_order, order, timeout)
+    if status == "timeout":
+        return RPAPolynomialResult(
+            is_rpa=None, rpa_candidate=rpa_candidate,
+            aux_species=aux_species, detail=payload)
+    if status != "ok":
         return RPAPolynomialResult(
             is_rpa=None, rpa_candidate=rpa_candidate,
             aux_species=aux_species,
-            detail=f"Grobner-basis computation failed: {e}")
+            detail=f"Grobner-basis computation failed: {payload}")
+    G = payload
 
     # Find the polynomial in the elimination ideal: a generator that
     # involves only x_i, x_j (and the rate constants).
@@ -410,11 +677,111 @@ def compute_rpa_polynomial(
                    "factors as g(x_i, x_j) * (x_i - c).")
 
     g_poly, c, pairing = best
+
+    # --- Guard 1: the pairing function must not vanish on the positive
+    # steady-state variety, else rho = g * (x_i - c) says nothing about
+    # x_i there and the certificate is void.
+    sign = _sign_definite_on_positive_orthant(pairing, species_syms)
+    common = dict(rpa_candidate=rpa_candidate, aux_species=aux_species,
+                  elimination_polynomial=g_poly, setpoint=c,
+                  pairing_function=pairing, pairing_sign=sign)
+    if sign is None:
+        return RPAPolynomialResult(
+            is_rpa=None, detail=(
+                f"setpoint candidate c = {c}, but the pairing function "
+                f"g = {pairing} could not be shown to be sign-definite on "
+                "the positive orthant. Where g vanishes, rho = g*(x_i - c) "
+                "imposes no constraint on x_i, so RPA is not certified."),
+            **common)
+
+    # --- Guard 2: perturbation independence. A setpoint expression is
+    # not adaptation; RPA means dc/dp = 0 for the perturbed parameters.
+    rate_symbols = []
+    for r in rate_syms:
+        if isinstance(r, _sp.Symbol) and r not in rate_symbols:
+            rate_symbols.append(r)
+    sensitive = tuple(p for p in rate_symbols if p in c.free_symbols)
+
+    # Candidate perturbations: the rate constants that can actually
+    # influence x_i, plus the totals of the conservation laws that
+    # constrain x_i. The latter are what makes absolute concentration
+    # robustness (Shinar-Feinberg) an RPA property: the setpoint is
+    # unchanged across positive stoichiometric compatibility classes.
+    target = network.species.index(rpa_candidate)
+    relevant_idx = _relevant_reactions(network, target)
+    relevant_rates = []
+    for k, r in enumerate(rate_syms):
+        if k in relevant_idx and isinstance(r, _sp.Symbol) \
+                and r not in relevant_rates:
+            relevant_rates.append(r)
+    n_cons = _conservation_laws_touching(network, target)
+    conserved_syms = [_sp.Symbol(f"conserved_total_{a}", positive=True)
+                      for a in range(n_cons)]
+
+    if perturbations is None:
+        tested = [p for p in relevant_rates
+                  if p not in c.free_symbols] + conserved_syms
+        auto = True
+    else:
+        by_name = {str(p): p for p in rate_symbols}
+        tested = []
+        for p in perturbations:
+            if isinstance(p, str):
+                if p not in by_name:
+                    raise ValueError(
+                        f"perturbation {p!r} is not a rate constant of this "
+                        f"network (have {sorted(by_name)}).")
+                tested.append(by_name[p])
+            else:
+                tested.append(p)
+        auto = False
+        if not tested:
+            raise ValueError(
+                "perturbations was given but is empty; RPA cannot be "
+                "certified against an empty set of perturbations.")
+
+    if not tested:
+        if not relevant_rates and not conserved_syms:
+            why = (f"no rate constant of this network can influence "
+                   f"{rpa_candidate}, and no conservation law constrains it, "
+                   "so invariance of the setpoint would be vacuous.")
+        else:
+            why = (f"setpoint c = {c} depends on every rate constant that can "
+                   f"influence {rpa_candidate}, and no conservation law "
+                   "constrains it, so there is no perturbation it adapts to.")
+        return RPAPolynomialResult(
+            is_rpa=False,
+            detail=f"{why} This is the negation of RPA.",
+            perturbations=(), sensitive_parameters=sensitive, **common)
+
+    responsive = []
+    for p in tested:
+        if _sp.simplify(_sp.diff(c, p)) != 0:
+            responsive.append(p)
+    if responsive:
+        return RPAPolynomialResult(
+            is_rpa=False, detail=(
+                f"setpoint c = {c} responds to "
+                + ", ".join(str(p) for p in responsive)
+                + "; RPA does not hold against the requested perturbations."),
+            perturbations=tuple(tested), sensitive_parameters=sensitive,
+            **common)
+
+    scope = ", ".join(str(p) for p in tested)
+    detail = (f"Araujo-Liotta RPA polynomial certifies RPA in "
+              f"{rpa_candidate} with setpoint c = {c}; verified "
+              f"dc/dp = 0 for p in {{{scope}}}.")
+    if sensitive:
+        detail += (" The setpoint is NOT robust to "
+                   + ", ".join(str(p) for p in sensitive) + ".")
+    if auto:
+        detail += (" The perturbation set was derived automatically from the "
+                   "setpoint, so this certificate is scoped to the listed "
+                   "parameters only -- pass `perturbations=` to test a "
+                   "specific claim.")
     return RPAPolynomialResult(
-        is_rpa=True, rpa_candidate=rpa_candidate, aux_species=aux_species,
-        elimination_polynomial=g_poly, setpoint=c, pairing_function=pairing,
-        detail=f"Araujo-Liotta RPA polynomial certifies RPA in {rpa_candidate} "
-               f"with setpoint c = {c}.")
+        is_rpa=True, detail=detail,
+        perturbations=tuple(tested), sensitive_parameters=sensitive, **common)
 
 
 def scan_rpa_species(
@@ -422,6 +789,9 @@ def scan_rpa_species(
     rate_constants: dict | None = None,
     candidates: list | None = None,
     aux_candidates: list | None = None,
+    perturbations: Iterable | None = None,
+    timeout: float | None = None,
+    **kwargs,
 ) -> dict:
     """Scan every species (or every species in ``candidates``) as a
     candidate RPA species, trying each remaining species in turn as the
@@ -430,6 +800,16 @@ def scan_rpa_species(
 
     The auxiliary scan is over *every* species other than the candidate
     by default; pass ``aux_candidates`` to restrict the search.
+
+    ``perturbations``, ``timeout`` and any further keyword arguments are
+    forwarded to :func:`compute_rpa_polynomial`. Because the scan makes
+    $n(n-1)$ Grobner-basis calls, passing a ``timeout`` is strongly
+    recommended on networks of more than a few species.
+
+    A species whose every attempt failed maps to an
+    ``RPAPolynomialResult`` with ``is_rpa=None`` whose ``detail``
+    records the failures, rather than to a bare ``None``: a scan must
+    never make a failure indistinguishable from a negative result.
     """
     if candidates is None:
         candidates = list(network.species)
@@ -438,18 +818,29 @@ def scan_rpa_species(
         aux_list = (aux_candidates if aux_candidates is not None
                     else [a for a in network.species if a != sp_name])
         result = None
+        errors = []
         for aux in aux_list:
             if aux == sp_name:
                 continue
             try:
-                r = compute_rpa_polynomial(network, sp_name, aux,
-                                            rate_constants=rate_constants)
-            except Exception:
+                r = compute_rpa_polynomial(
+                    network, sp_name, aux, rate_constants=rate_constants,
+                    perturbations=perturbations, timeout=timeout, **kwargs)
+            except Exception as exc:
+                errors.append(f"aux={aux}: {type(exc).__name__}: {exc}")
                 continue
             if r.is_rpa:
                 result = r
                 break
-            if result is None:
+            if result is None or (result.is_rpa is None
+                                  and r.is_rpa is False):
                 result = r
+        if result is None:
+            result = RPAPolynomialResult(
+                is_rpa=None, rpa_candidate=sp_name,
+                aux_species=", ".join(str(a) for a in aux_list),
+                detail="no auxiliary species yielded a usable result; "
+                       + ("; ".join(errors) if errors
+                          else "no auxiliary candidates were available."))
         out[sp_name] = result
     return out

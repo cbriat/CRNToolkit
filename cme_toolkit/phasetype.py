@@ -127,7 +127,12 @@ class PhaseType:
     # Density, CDF, moments
 
     def pdf(self, t) -> np.ndarray:
-        """Probability density at scalar or array of times."""
+        """Probability density at scalar or array of times.
+
+        Returns a float for scalar input and an ndarray of matching shape
+        for array input, including length-1 arrays.
+        """
+        scalar = np.ndim(t) == 0
         t = np.atleast_1d(np.asarray(t, dtype=float))
         out = np.zeros_like(t)
         h = self.absorption_rates
@@ -136,10 +141,15 @@ class PhaseType:
                 out[k] = 0.0
             else:
                 out[k] = float(self.alpha @ sla.expm(self.H * ti) @ h)
-        return out if t.size > 1 else float(out[0])
+        return float(out[0]) if scalar else out
 
     def cdf(self, t) -> np.ndarray:
-        """CDF at scalar or array of times."""
+        """CDF at scalar or array of times.
+
+        Returns a float for scalar input and an ndarray of matching shape
+        for array input, including length-1 arrays.
+        """
+        scalar = np.ndim(t) == 0
         t = np.atleast_1d(np.asarray(t, dtype=float))
         out = np.zeros_like(t)
         ones = np.ones(self.d)
@@ -148,7 +158,7 @@ class PhaseType:
                 out[k] = 0.0
             else:
                 out[k] = float(1.0 - self.alpha @ sla.expm(self.H * ti) @ ones)
-        return out if t.size > 1 else float(out[0])
+        return float(out[0]) if scalar else out
 
     def moment(self, k: int) -> float:
         """``E[tau^k] = k! alpha (-H)^{-k} 1``."""
@@ -341,11 +351,28 @@ class PhaseType:
     ) -> "PhaseType":
         """Build a structured PH matching the given first two moments.
 
-        If ``cv <= 1`` (low variability), an Erlang of shape
-        ``n = ceil(1 / cv^2)`` is returned. If ``cv > 1`` (high
-        variability), a two-phase hyperexponential with balanced means
-        (one of several admissible choices) is returned. The cutoff is
-        the same as in the Bobbio-Horvath-Telek (2005) acyclic-PH branch.
+        Both branches match the requested mean and variance *exactly*.
+
+        If ``cv <= 1`` (low variability) the Bobbio-Horvath-Telek (2005)
+        acyclic construction is used: with ``n = ceil(1 / cv^2)`` so that
+        ``1/n <= cv^2 <= 1/(n-1)``, the distribution is the mixture
+
+            p * Erlang(n - 1, lambda) + (1 - p) * Erlang(n, lambda)
+
+        with a *shared* rate ``lambda``. A single Erlang(n, n/mean) has
+        variance pinned at ``mean^2 / n`` and therefore only matches the
+        requested variance when ``1 / cv^2`` is an integer; the extra
+        mixing weight is exactly the free parameter needed to hit any
+        ``cv^2`` in the interval. Solving
+
+            mean = (n - p) / lambda,
+            E[X^2] = n (n + 1 - 2p) / lambda^2
+
+        gives ``p = (n cv^2 - sqrt(n (1 - (n-1) cv^2))) / (1 + cv^2)``
+        and ``lambda = (n - p) / mean``.
+
+        If ``cv > 1`` (high variability) a two-phase hyperexponential
+        with balanced means is returned.
         """
         if mean <= 0:
             raise ValueError("mean must be positive.")
@@ -357,12 +384,18 @@ class PhaseType:
         if cv2 <= 0:
             raise ValueError("Variance must be strictly positive.")
         if cv2 <= 1.0:
-            # Erlang of order n = ceil(1/cv^2).
-            n = max(1, int(np.ceil(1.0 / cv2)))
-            # Adjust the rate so the mean matches exactly with n phases:
-            # mean = n / rate so rate = n / mean.
-            rate = n / mean
-            return cls.erlang(n, rate)
+            # Bobbio-Horvath-Telek mixture of Erlang(n-1) and Erlang(n)
+            # sharing one rate; matches both moments exactly.
+            n = max(1, int(np.ceil(1.0 / cv2 - 1e-12)))
+            disc = n * (1.0 - (n - 1) * cv2)
+            p = (n * cv2 - np.sqrt(max(disc, 0.0))) / (1.0 + cv2)
+            p = float(min(max(p, 0.0), 1.0))
+            rate = (n - p) / mean
+            if n == 1 or p <= 1e-12:
+                return cls.erlang(n, rate)
+            return cls.hyper_erlang(
+                [n - 1, n], [rate, rate], [p, 1.0 - p],
+            )
         # Hyperexponential of 2 branches with equal probabilities and
         # rates chosen to match the variance.
         # Let p = 0.5. Then m = 0.5 (1/lam1 + 1/lam2) and
@@ -430,22 +463,33 @@ class PhaseType:
 
         prev_ll = -np.inf
         for it in range(max_iter):
-            # E step: branch densities and posteriors.
-            erlang_pdf = np.zeros((m, len(samples)))
-            for j in range(m):
-                r = shapes[j]
-                lam = rates[j]
-                # PDF = lam^r * t^(r-1) * exp(-lam t) / (r-1)!
-                erlang_pdf[j] = (
-                    lam ** r * samples ** (r - 1) * np.exp(-lam * samples)
-                    / _factorial(r - 1)
-                )
-            mix = weights[:, None] * erlang_pdf
-            total = mix.sum(axis=0)
-            # Guard against zeros (very small density).
-            total = np.where(total > 1e-300, total, 1e-300)
-            posteriors = mix / total
-            ll = float(np.log(total).sum())
+            # E step: branch densities and posteriors. Work in logs
+            # throughout: `lam ** r` and `samples ** (r - 1)` overflow for
+            # even moderately large shapes (r = 200 already raises), while
+            # the log-density stays in range for any shape.
+            log_pdf = np.zeros((m, len(samples)))
+            with np.errstate(divide="ignore", invalid="ignore"):
+                log_t = np.log(np.where(samples > 0.0, samples, 1.0))
+                for j in range(m):
+                    r = int(shapes[j])
+                    lam = rates[j]
+                    log_pdf[j] = (
+                        r * np.log(lam) + (r - 1) * log_t
+                        - lam * samples - _log_factorial(r - 1)
+                    )
+                    if r > 1:
+                        # Density is exactly 0 at t = 0 for r > 1.
+                        log_pdf[j] = np.where(samples > 0.0, log_pdf[j], -np.inf)
+            log_mix = np.log(np.where(weights > 0.0, weights, 1e-300))[:, None] \
+                + log_pdf
+            # log-sum-exp over branches.
+            shift = np.max(log_mix, axis=0)
+            shift = np.where(np.isfinite(shift), shift, 0.0)
+            exp_sum = np.exp(log_mix - shift).sum(axis=0)
+            exp_sum = np.where(exp_sum > 1e-300, exp_sum, 1e-300)
+            log_total = shift + np.log(exp_sum)
+            posteriors = np.exp(log_mix - log_total)
+            ll = float(log_total.sum())
 
             # M step.
             weights = posteriors.sum(axis=1) / len(samples)
@@ -472,6 +516,7 @@ class PhaseType:
     def to_reaction_network(
         self,
         species_prefix: str = "D",
+        trigger_rate: float = 1e6,
     ) -> ReactionNetwork:
         """Construct an irreducible unimolecular reaction network whose
         time to fully absorb a unit input is PH-distributed.
@@ -484,19 +529,46 @@ class PhaseType:
         completion are exposed as reactions to/from auxiliary species
         ``"input"`` and ``"output"`` so the network can be composed with
         other networks.
+
+        Parameters
+        ----------
+        species_prefix : str
+            Prefix for the ``d`` phase-species names.
+        trigger_rate : float
+            Speed ``c`` of the trigger reactions ``input -> D_i``, whose
+            rates are ``c * alpha_i``. The total exit rate from ``input``
+            is then ``c`` (since ``alpha`` sums to at most 1), so a
+            molecule waits ``Exp(c)`` before entering the phase process
+            while still selecting phase ``i`` with probability
+            ``alpha_i``. The construction is exact only in the limit
+            ``c -> infinity``; the default is large enough that the
+            spurious holding time is negligible against any practical
+            phase timescale. With ``c = 1`` the absorption time would be
+            ``Exp(1) + PH`` rather than ``PH``.
+
+        Notes
+        -----
+        Because the trigger is only *approximately* instantaneous, prefer
+        seeding the ``D_i`` directly from ``alpha`` when composing this
+        network by hand -- the ``input`` species exists for
+        composability, not for exactness.
         """
+        if trigger_rate <= 0:
+            raise ValueError("trigger_rate must be positive.")
         d = self.d
         species = ["input", "output"] + [f"{species_prefix}{i+1}"
                                           for i in range(d)]
         net = ReactionNetwork(species=species)
-        # Trigger reactions: input -> D_i at rate alpha_i (per input molecule).
+        # Trigger reactions: input -> D_i at rate c * alpha_i, so that the
+        # phase is chosen with probability alpha_i and the holding time in
+        # `input` vanishes as c -> infinity.
         for i in range(d):
             if self.alpha[i] <= 0:
                 continue
             net.add_mass_action(
                 reactants={"input": 1},
                 products={f"{species_prefix}{i+1}": 1},
-                rate=float(self.alpha[i]),
+                rate=float(trigger_rate * self.alpha[i]),
                 name=f"trigger -> {species_prefix}{i+1}",
             )
         # Intra-phase transitions: D_i -> D_j at rate H_ij.
@@ -551,6 +623,13 @@ def augment_with_phase_delays(
        ``i != j`` with ``H_ij > 0``.
     3. Completion reactions ``D_i -> products`` at rate ``h_i`` applying
        ``R.delayed_stoich`` to the deferred state change.
+
+    If the PH delay is defective (``alpha.sum() < 1``) a fourth kind of
+    reaction is emitted: a zero-delay trigger with propensity
+    ``(1 - alpha.sum()) * w_R(x)`` applying ``R.stoich + R.delayed_stoich``
+    at once. This carries the atom of the delay distribution at 0, and
+    keeps the total firing rate of the original reaction equal to
+    ``w_R(x)``.
 
     Reactions without a delay are copied verbatim. The new network has
     ``num_species + sum_R d_R`` species. Returned networks are exactly
@@ -628,6 +707,30 @@ def augment_with_phase_delays(
                 time_varying=rxn.time_varying,
             )
 
+        # 1b. Defect: with probability 1 - alpha.sum() the PH delay is
+        # zero, so the immediate and deferred stoichiometries both apply
+        # at firing time and no phase molecule is created. Omitting this
+        # would make the total trigger propensity alpha.sum() * w_R
+        # rather than w_R, losing the defect mass entirely.
+        defect = float(ph.defect)
+        if defect > 1e-12:
+            stoich_zero = _embed_stoich(
+                np.asarray(rxn.stoich) + np.asarray(rxn.delayed_stoich)
+            )
+            base = rxn.propensity
+            if rxn.time_varying:
+                def defect_prop(x, t, _base=base, _p=defect):
+                    return _p * _base(x, t)
+            else:
+                def defect_prop(x, _base=base, _p=defect):
+                    return _p * _base(x)
+            new_net.add_reaction(
+                stoich=stoich_zero,
+                propensity=defect_prop,
+                name=f"{rxn.name}: trigger (zero delay)",
+                time_varying=rxn.time_varying,
+            )
+
         # 2. Intra-phase transitions D_i -> D_j at rate H_ij.
         for i in range(d_ph):
             for j in range(d_ph):
@@ -674,3 +777,9 @@ def augment_with_phase_delays(
 def _factorial(n: int) -> float:
     from math import factorial
     return float(factorial(int(n)))
+
+
+def _log_factorial(n: int) -> float:
+    """``log(n!)``, computed without forming ``n!`` (which overflows)."""
+    from math import lgamma
+    return float(lgamma(int(n) + 1))

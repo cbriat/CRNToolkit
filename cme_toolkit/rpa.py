@@ -41,7 +41,7 @@ single-signed) follows immediately from the sign pattern of ``q``.
 
 Public API:
 
-* :func:`test_rpa` -- run the maxRPA test in a chosen setting.
+* :func:`check_rpa` -- run the maxRPA test in a chosen setting.
 * :func:`construct_rpa_integrator` -- return the integrator function /
   formula when maxRPA holds.
 
@@ -53,6 +53,7 @@ References
 """
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -231,7 +232,7 @@ def _check_condition_12_stochastic(
     return True, sensing, setpoint
 
 
-def test_rpa(
+def check_rpa(
     network: ReactionNetwork,
     output_species: str | None = None,
     setting: str = "deterministic",
@@ -372,6 +373,17 @@ def test_rpa(
                f"Gupta-Khammash {setting} maxRPA.")
 
 
+def test_rpa(*args, **kwargs):
+    """Deprecated alias for :func:`check_rpa`. Will be removed in a future release."""
+    warnings.warn(
+        "test_rpa is deprecated and will be removed in a future release; "
+        "use check_rpa instead. (It was renamed because the test_ prefix "
+        "makes pytest collect it as a test.)",
+        DeprecationWarning, stacklevel=2,
+    )
+    return check_rpa(*args, **kwargs)
+
+
 # ---------------------------------------------------------------------------
 # Integrator construction
 # ---------------------------------------------------------------------------
@@ -390,7 +402,7 @@ def construct_rpa_integrator(
     constant of the sensing reaction. For deterministic maxRPA the
     formula involves the mass-action monomial of the set-point reaction.
     """
-    res = test_rpa(network, output_species=output_species, setting=setting)
+    res = check_rpa(network, output_species=output_species, setting=setting)
     if not res.is_rpa:
         return None
     theta2_name = network.reactions[res.sensing_reaction].name or \

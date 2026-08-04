@@ -59,9 +59,12 @@ class Reaction:
         delay-SSA of Bratsun et al. (2005) and Cai (2007).
     delayed_stoich : np.ndarray, optional
         Stoichiometric change at delay completion (the deferred effect).
-        Required when ``delay`` is set. For consuming delays the natural
-        choice is ``+products``; for non-consuming delays it is the full
-        ``products - reactants``-style net change.
+        Required when ``delay`` is set. In both the consuming and the
+        non-consuming variant this is ``+products``: the consuming
+        variant already removed the reactants at firing time (via
+        ``stoich = -reactants``) and the non-consuming variant never
+        removes them at all, so in neither case does the deferred change
+        carry a reactant term. This follows Cai (2007).
     delay_consuming : bool, optional
         If True (default), reactants are consumed at firing and products
         appear at completion. If False, the reaction leaves the state
@@ -83,21 +86,26 @@ class Reaction:
     kind: str = "custom"
 
     def __post_init__(self) -> None:
-        self.stoich = np.asarray(self.stoich, dtype=np.int64)
+        # Always copy: np.asarray on an array that is already int64 returns
+        # the caller's object, which would leave a live handle into the
+        # reaction (mutating the caller's array would mutate the network).
+        self.stoich = np.array(self.stoich, dtype=np.int64, copy=True)
         if self.stoich.ndim != 1:
             raise ValueError("Stoichiometry must be a 1-D vector.")
         if self.reactants is not None:
-            self.reactants = np.asarray(self.reactants, dtype=np.int64)
+            self.reactants = np.array(self.reactants, dtype=np.int64,
+                                      copy=True)
         if self.products is not None:
-            self.products = np.asarray(self.products, dtype=np.int64)
+            self.products = np.array(self.products, dtype=np.int64,
+                                     copy=True)
         if self.delay is not None:
             if self.delayed_stoich is None:
                 raise ValueError(
                     f"Reaction '{self.name}' has a delay but no "
                     "delayed_stoich was provided."
                 )
-            self.delayed_stoich = np.asarray(self.delayed_stoich,
-                                             dtype=np.int64)
+            self.delayed_stoich = np.array(self.delayed_stoich,
+                                           dtype=np.int64, copy=True)
             if self.delayed_stoich.shape != self.stoich.shape:
                 raise ValueError(
                     "delayed_stoich must have the same shape as stoich."
@@ -151,9 +159,37 @@ class ReactionNetwork:
     reactions: list[Reaction] = field(default_factory=list)
 
     def __post_init__(self) -> None:
-        if not self.species:
+        if isinstance(self.species, (str, bytes)):
+            # A bare string would silently be iterated character by
+            # character, giving one species per letter.
+            raise TypeError(
+                "species must be a sequence of names, not a string. "
+                f"Did you mean {list(self.species)!r}?")
+        try:
+            names = list(self.species)
+        except TypeError:
+            raise TypeError(
+                "species must be a sequence of species-name strings.")
+        if not names:
             raise ValueError("At least one species is required.")
-        self._species_index = {name: i for i, name in enumerate(self.species)}
+        bad = [n for n in names if not isinstance(n, str)]
+        if bad:
+            raise TypeError(
+                f"Species names must be strings; got {bad!r}.")
+        seen: set[str] = set()
+        dups = []
+        for n in names:
+            if n in seen and n not in dups:
+                dups.append(n)
+            seen.add(n)
+        if dups:
+            # A duplicate collapses _species_index onto the last
+            # occurrence, silently mis-indexing every state vector.
+            raise ValueError(
+                f"Duplicate species names: {dups!r}. Species names must "
+                "be unique; they index the state vector.")
+        self.species = names
+        self._species_index = {name: i for i, name in enumerate(names)}
 
     @property
     def num_species(self) -> int:
@@ -223,6 +259,14 @@ class ReactionNetwork:
         return [i for i, r in enumerate(self.reactions) if r.is_delayed]
 
     def species_idx(self, name: str) -> int:
+        # ``species`` is a plain list, so a caller may have appended to it
+        # after construction. Rebuild (and re-validate) the index whenever
+        # it no longer matches, rather than raising a confusing KeyError
+        # for a species that is visibly present.
+        if len(self._species_index) != len(self.species) or any(
+                self._species_index.get(nm) != i
+                for i, nm in enumerate(self.species)):
+            self.__post_init__()
         if name not in self._species_index:
             raise KeyError(f"Unknown species '{name}'.")
         return self._species_index[name]
@@ -349,16 +393,20 @@ class ReactionNetwork:
                 f"Unknown delay kind '{kind}'. Use 'consuming' or "
                 "'non_consuming'."
             )
+        if not callable(delay) and not hasattr(delay, "sample"):
+            try:
+                delay_val = float(delay)
+            except (TypeError, ValueError):
+                delay_val = None
+            if delay_val is not None and delay_val < 0:
+                raise ValueError(
+                    f"Delay must be non-negative, got {delay_val}.")
         reactants = reactants or {}
         products = products or {}
 
         d = self.num_species
-        nu_in = np.zeros(d, dtype=np.int64)
-        nu_out = np.zeros(d, dtype=np.int64)
-        for sp, count in reactants.items():
-            nu_in[self.species_idx(sp)] = count
-        for sp, count in products.items():
-            nu_out[self.species_idx(sp)] = count
+        nu_in = _stoich_counts(self, reactants, "reactant")
+        nu_out = _stoich_counts(self, products, "product")
 
         if kind == "consuming":
             immediate = -nu_in
@@ -369,18 +417,37 @@ class ReactionNetwork:
             deferred = nu_out
             delay_consuming = False
 
-        # Build the propensity.
+        # Build the propensity. A numeric rate makes this a genuine
+        # mass-action reaction, so the reactant/product pattern, the rate
+        # constant and the order-derived kind are all recorded below --
+        # without them every structural tool keyed on ``reactant_matrix``
+        # (ergodicity, RLF, deficiency) would see a zero reactant column.
         if callable(rate):
             propensity = rate
+            ma_reactants = None
+            ma_products = None
+            rate_constant = None
+            rxn_kind = "custom"
         else:
+            rate = float(rate)
+            if not np.isfinite(rate) or rate < 0:
+                raise ValueError(
+                    f"Mass-action rate must be finite and non-negative, "
+                    f"got {rate}.")
+
             # Mass-action propensity from reactants.
-            def propensity(x, _nu=nu_in, _rate=float(rate)):
+            def propensity(x, _nu=nu_in, _rate=rate):
                 out = _rate
                 for k in range(d):
                     nu_k = int(_nu[k])
                     if nu_k:
-                        out *= _falling_factorial(int(x[k]), nu_k)
+                        out *= _binomial(int(x[k]), nu_k)
                 return out
+
+            ma_reactants = nu_in
+            ma_products = nu_out
+            rate_constant = rate
+            rxn_kind = _order_kind(int(nu_in.sum()))
 
         if not name:
             base = _mass_action_label(reactants, products, self.species)
@@ -394,6 +461,10 @@ class ReactionNetwork:
             delay=delay,
             delayed_stoich=deferred,
             delay_consuming=delay_consuming,
+            reactants=ma_reactants,
+            products=ma_products,
+            rate_constant=rate_constant,
+            kind=rxn_kind,
         )
 
     def add_mass_action(
@@ -417,20 +488,29 @@ class ReactionNetwork:
         products : dict
             ``{species_name: stoichiometric_coefficient}``.
         rate : float
-            Mass-action rate constant.
+            Mass-action rate constant. Must be finite and non-negative.
         name : str
             Optional name for the reaction.
+
+        Raises
+        ------
+        ValueError
+            If ``rate`` is negative or non-finite, or if any
+            stoichiometric coefficient is negative or non-integer.
         """
         reactants = reactants or {}
         products = products or {}
 
+        rate = float(rate)
+        if not np.isfinite(rate) or rate < 0:
+            raise ValueError(
+                f"Mass-action rate must be finite and non-negative, got "
+                f"{rate}. (A negative rate gives a negative propensity, "
+                "which is not a valid CME generator.)")
+
         d = self.num_species
-        nu_in = np.zeros(d, dtype=np.int64)
-        nu_out = np.zeros(d, dtype=np.int64)
-        for sp, count in reactants.items():
-            nu_in[self.species_idx(sp)] = count
-        for sp, count in products.items():
-            nu_out[self.species_idx(sp)] = count
+        nu_in = _stoich_counts(self, reactants, "reactant")
+        nu_out = _stoich_counts(self, products, "product")
 
         stoich = nu_out - nu_in
 
@@ -450,12 +530,12 @@ class ReactionNetwork:
             else:
                 if not rate_placed:
                     factors.append(
-                        lambda x, nu=nu_k, r=rate: r * _falling_factorial(x, nu)
+                        lambda x, nu=nu_k, r=rate: r * _binomial(x, nu)
                     )
                     rate_placed = True
                 else:
                     factors.append(
-                        lambda x, nu=nu_k: _falling_factorial(x, nu)
+                        lambda x, nu=nu_k: _binomial(x, nu)
                     )
 
         # If no species consumed, the rate constant still needs to be placed.
@@ -471,9 +551,7 @@ class ReactionNetwork:
         if not name:
             name = _mass_action_label(reactants, products, self.species)
 
-        order = int(nu_in.sum())
-        kind = {0: "source", 1: "unimolecular", 2: "bimolecular"}.get(
-            order, "higher_order")
+        kind = _order_kind(int(nu_in.sum()))
 
         return self.add_reaction(
             stoich=stoich,
@@ -490,9 +568,26 @@ class ReactionNetwork:
         if isinstance(stoich, dict):
             v = np.zeros(self.num_species, dtype=np.int64)
             for sp, val in stoich.items():
-                v[self.species_idx(sp)] = val
+                v[self.species_idx(sp)] = _as_int(
+                    val, f"Stoichiometric coefficient for species '{sp}'")
             return v
-        v = np.asarray(stoich, dtype=np.int64)
+        raw = np.asarray(stoich)
+        if raw.dtype.kind == "f":
+            # Casting straight to int64 truncates: a coefficient of 0.5
+            # would silently become a reaction that changes nothing.
+            if not np.all(np.isfinite(raw)):
+                raise ValueError(
+                    "Stoichiometry vector contains non-finite entries.")
+            if not np.allclose(raw, np.round(raw)):
+                bad = raw[~np.isclose(raw, np.round(raw))]
+                raise ValueError(
+                    f"Non-integer stoichiometry {bad.tolist()}; the CME "
+                    "requires integer stoichiometric coefficients.")
+            raw = np.round(raw)
+        elif raw.dtype.kind not in "iub":
+            raise TypeError(
+                f"Stoichiometry must be numeric, got dtype {raw.dtype}.")
+        v = raw.astype(np.int64)
         if v.shape != (self.num_species,):
             raise ValueError(
                 f"Stoichiometry vector has shape {v.shape}, expected "
@@ -522,11 +617,49 @@ class ReactionNetwork:
 # Internal helpers
 
 
-def _falling_factorial(x: int, nu: int) -> float:
-    """Compute x * (x-1) * ... * (x - nu + 1) / nu! .
+def _order_kind(order: int) -> str:
+    """Classify a reaction by its total order."""
+    return {0: "source", 1: "unimolecular", 2: "bimolecular"}.get(
+        order, "higher_order")
 
-    This is the binomial coefficient C(x, nu) for nu reacting molecules of
-    one species (standard mass-action combinatorial factor).
+
+def _stoich_counts(net, counts: dict, side: str) -> np.ndarray:
+    """Turn a ``{species: coefficient}`` dict into a nu vector.
+
+    Coefficients must be non-negative integers: these are molecule
+    counts consumed (or produced), so a negative or fractional value is
+    always a mistake and would otherwise be absorbed silently.
+    """
+    v = np.zeros(net.num_species, dtype=np.int64)
+    for sp, count in counts.items():
+        n = _as_int(count, f"{side.capitalize()} coefficient for '{sp}'")
+        if n < 0:
+            raise ValueError(
+                f"{side.capitalize()} coefficient for '{sp}' must be "
+                f"non-negative, got {count!r}.")
+        v[net.species_idx(sp)] = n
+    return v
+
+
+def _as_int(val, what: str) -> int:
+    """Coerce ``val`` to a Python int, rejecting non-integer values."""
+    v = float(val)
+    if not np.isfinite(v):
+        raise ValueError(f"{what} must be finite, got {val!r}.")
+    if not np.isclose(v, round(v)):
+        raise ValueError(
+            f"{what} must be an integer, got {val!r}.")
+    return int(round(v))
+
+
+def _binomial(x: int, nu: int) -> float:
+    """Compute the binomial coefficient C(x, nu).
+
+    That is ``x * (x-1) * ... * (x - nu + 1) / nu!``, the number of
+    distinct ways to choose the ``nu`` reacting molecules of one species
+    out of the ``x`` present. This is the standard stochastic
+    mass-action combinatorial factor (Gillespie 1977); note it is *not*
+    the plain falling factorial -- it is divided by ``nu!``.
     """
     if x < nu:
         return 0.0

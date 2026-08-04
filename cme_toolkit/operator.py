@@ -64,12 +64,55 @@ def build_generator(
         For ``FSP`` mode the matrix has shape ``(N+1, N+1)`` with the
         absorbing state at index ``N`` (= ``state_space.size``).
         For ``SFSP`` and ``REFLECT`` the shape is ``(N, N)``.
+
+    Raises
+    ------
+    ValueError
+        If ``boundary`` is not a valid :class:`Boundary` value, or if the
+        network contains a time-varying or delayed reaction (see Notes).
+
+    Notes
+    -----
+    The generator is only defined for reactions whose propensity depends on
+    the state alone. Time-varying propensities would give a time-dependent
+    ``A(t)``, and for delayed reactions the CME is not Markov on ``x``
+    alone (the deferred effect requires tracking pending completions), so
+    both are rejected rather than silently mis-assembled.
     """
+    # ``Boundary`` is a str-Enum, so an unrecognized string would otherwise
+    # compare unequal to every member and fall through to the REFLECT-like
+    # branch, producing a non-conservative generator.
+    try:
+        boundary = Boundary(boundary)
+    except ValueError:
+        valid = ", ".join(repr(b.value) for b in Boundary)
+        raise ValueError(
+            f"Unknown boundary {boundary!r}; expected one of {valid}."
+        ) from None
+
     if network.num_species != state_space.dim:
         raise ValueError(
             f"Network has {network.num_species} species but the state space "
             f"is {state_space.dim}-dimensional."
         )
+
+    for rxn in network.reactions:
+        if rxn.time_varying:
+            raise ValueError(
+                f"Reaction '{rxn.name}' is time-varying, but build_generator "
+                "assembles a single time-independent generator A. Evaluate "
+                "the propensities at a fixed time and build a network of "
+                "time-independent reactions, or use an SSA solver."
+            )
+        if rxn.is_delayed:
+            raise ValueError(
+                f"Reaction '{rxn.name}' has a delay. The CME is not Markov "
+                "on the species counts alone for delayed reactions (the "
+                "deferred effect 'delayed_stoich' depends on pending "
+                "completions), so no generator on this state space exists. "
+                "Use a delay-SSA solver, or model the delay explicitly with "
+                "a PhaseType chain of auxiliary species."
+            )
 
     n = state_space.size
     states = state_space.all_states()
@@ -185,7 +228,7 @@ def _eval_all_propensities(
             out[:, r] = vec
         else:
             for i in range(n):
-                out[i, r] = rxn.propensity(states[i])
+                out[i, r] = rxn.evaluate(states[i])
     return out
 
 

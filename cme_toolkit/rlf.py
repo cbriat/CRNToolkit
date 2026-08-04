@@ -128,7 +128,7 @@ class RLFResult:
 
 
 def construct_pwl_rlf_iterative(
-    network: ReactionNetwork, max_iter: int = 200,
+    network: ReactionNetwork, max_iter: int = 200, verify: bool = True,
 ) -> RLFResult:
     """Iterative construction of a convex PWL RLF (Al-Radhawi et al.
     Theorem 3).
@@ -145,6 +145,17 @@ def construct_pwl_rlf_iterative(
     Termination is *sufficient*: success proves an RLF exists. Failure to
     terminate within ``max_iter`` is inconclusive (the network may still
     admit an RLF found by the LP or graphical methods, or none at all).
+
+    Parameters
+    ----------
+    verify : bool
+        When ``True`` (the default) the stabilised candidate is passed
+        through :func:`verify_rlf` before ``exists=True`` is reported, so
+        the flag is never a bare claim of the construction. If the decay
+        condition does not check out, ``exists`` is returned as ``None``
+        with the candidate still in ``C``. Set ``verify=False`` only when
+        the caller runs its own verification (as
+        :func:`analyze_rlf` does).
     """
     extr = rank_one_extremals(network)
     Gamma = extr.Gamma             # (n, nu)
@@ -188,11 +199,20 @@ def construct_pwl_rlf_iterative(
 
     C = np.array(rows) if rows else None
     if flag:
+        if verify and C is not None and not verify_rlf(network, C):
+            return RLFResult(
+                None, C, "iterative (Theorem 3)", True, iterations,
+                "Construction terminated but the resulting candidate failed "
+                "verify_rlf (the max-piece decay condition is violated on "
+                "some extremal), so no RLF is claimed; inspect C manually.")
         return RLFResult(
             True, C, "iterative (Theorem 3)", True, iterations,
-            "Construction terminated; V(x)=max_k <c_k,R(x)> is an RLF, so "
-            "the network is structurally attractive for all monotone "
-            "kinetics.")
+            "Construction terminated and the candidate passed verify_rlf; "
+            "V(x)=max_k <c_k,R(x)> is an RLF, so the network is "
+            "structurally attractive for all monotone kinetics."
+            if verify else
+            "Construction terminated; V(x)=max_k <c_k,R(x)> is an RLF "
+            "(unverified: verify=False was requested).")
     return RLFResult(
         None, C, "iterative (Theorem 3)", False, iterations,
         f"Did not stabilise within {max_iter} iterations; inconclusive. "
@@ -257,6 +277,101 @@ def verify_rlf(
             if res.feasible and res.objective is not None:
                 if -res.objective > tol:     # max ck^T Q r > tol
                     return False
+    return True
+
+
+# ---------------------------------------------------------------------------
+# Structural RLF verification (LEARN's checkRLF.m algorithm)
+# ---------------------------------------------------------------------------
+
+
+def verify_rlf_structural(
+    network: ReactionNetwork, C: np.ndarray, tol: float = 1e-6,
+) -> bool:
+    """Structural verification of a PWL RLF candidate, ported from
+    LEARN's ``checkRLF.m``.
+
+    This is the LEARN-paper-faithful verification routine. For each
+    piece :math:`c_j` (after appending :math:`-c_j` to the row set):
+
+    1. Build the matrix of differences :math:`(c_j - c_i)^T` for
+       :math:`i \\ne j`.
+    2. For each species :math:`i`, determine whether the
+       stoichiometry row :math:`\\gamma_i` can be expressed as a
+       non-negative combination of those differences (gives the set
+       :math:`S_p`), or of their negations (gives :math:`S_m`).
+    3. For each reaction :math:`l`: if :math:`c_j[l] > 0`, every
+       reactant of :math:`l` must lie in :math:`S_m`; if
+       :math:`c_j[l] < 0`, every reactant must lie in :math:`S_p`.
+
+    Per the LEARN paper (Theorem 1 and supporting structural
+    arguments), passing this test implies that
+    :math:`V(x) = \\|C R(x)\\|_\\infty` is a Robust Lyapunov Function
+    for any monotone kinetics.
+
+    This is a *structural sign-pattern* check, strictly more lenient
+    than :func:`verify_rlf` which tests the max-piece decay condition
+    directly via LPs over the active polyhedral regions. The LP and
+    iterative construction methods in LEARN produce ``C`` matrices
+    that pass this structural check but may fail
+    :func:`verify_rlf` on networks where the max-piece active regions
+    don't coincide with the sign-pattern regions of ``H R(x)``.
+    """
+    from scipy.optimize import linprog
+    Gamma = network.stoichiometry_matrix.astype(float)        # (n, nu)
+    reactant = network.reactant_matrix.astype(float)          # (n, nu)
+    n, nu = Gamma.shape
+
+    # Remove zero rows and negation duplicates from C.
+    pruned = []
+    for row in np.asarray(C, dtype=float):
+        if np.linalg.norm(row) < 1e-10:
+            continue
+        is_dup = False
+        for k in pruned:
+            if np.linalg.norm(k + row) < 1e-10:
+                is_dup = True; break
+        if not is_dup:
+            pruned.append(row)
+    if not pruned:
+        return False
+    C_pruned = np.array(pruned)
+    # Double up: V = ||C R||_inf has both +c_k and -c_k pieces.
+    C_full = np.vstack([C_pruned, -C_pruned])
+    m = C_full.shape[0]
+
+    for j in range(m):
+        diffs = [C_full[j] - C_full[i] for i in range(m) if i != j]
+        C1 = np.array(diffs).T                                # (nu, m-1)
+        Sp, Sm = set(), set()
+        for i in range(n):
+            g_i = Gamma[i, :]
+            res = linprog(
+                np.zeros(m - 1), A_eq=C1, b_eq=g_i,
+                bounds=[(0, None)] * (m - 1), method="highs")
+            if res.success:
+                Sp.add(i)
+            res = linprog(
+                np.zeros(m - 1), A_eq=-C1, b_eq=g_i,
+                bounds=[(0, None)] * (m - 1), method="highs")
+            if res.success:
+                Sm.add(i)
+        for l in range(nu):
+            # The reactants of reaction l are the species with a positive
+            # entry in the *reactant* matrix, NOT the species with negative
+            # net stoichiometry: a catalyst (A -> A + B) has Gamma[A, l] = 0
+            # and an autocatalyst (X -> 2X) has Gamma[X, l] = +1, yet both
+            # are reactants and both must satisfy the S_p / S_m membership
+            # requirement below.
+            W = [int(w) for w in np.where(reactant[:, l] > 0)[0]]
+            if C_full[j, l] > tol:
+                for w in W:
+                    if w not in Sm:
+                        return False
+            elif C_full[j, l] < -tol:
+                for w in W:
+                    if w not in Sp:
+                        return False
     return True
 
 
@@ -328,8 +443,26 @@ def is_M_network(network: ReactionNetwork) -> MNetworkResult:
 
 
 def maxmin_rlf(network: ReactionNetwork) -> MNetworkResult:
-    """Return the Max-Min RLF description if the network is an M-network
-    (Theorem 4). Thin wrapper around :func:`is_M_network`."""
+    """Return the Max-Min RLF *description* for the network.
+
+    .. warning::
+
+       This is **documentation, not a certificate**. It is a thin wrapper
+       around :func:`is_M_network` and returns only the string
+       ``"V(x) = max_i R_i^out(x) - min_i R_i^in(x)"`` naming the form the
+       Max-Min RLF of Theorem 4 would take. Nothing is constructed and
+       nothing is verified: no coefficient matrix is produced, and no
+       decay condition is checked. Do not read a positive
+       ``is_m_network`` flag as "this network admits an RLF" -- the flag
+       is the coefficient/connectivity screen documented in
+       :func:`is_M_network`, which is neither the Theorem 4
+       characterisation nor sufficient for one.
+
+       To decide whether an RLF exists, use
+       :func:`construct_pwl_rlf_iterative` or
+       :func:`construct_pwl_rlf_lp` and verify the result with
+       :func:`verify_rlf` / :func:`verify_rlf_structural`.
+    """
     return is_M_network(network)
 
 
@@ -342,16 +475,21 @@ def maxmin_rlf(network: ReactionNetwork) -> MNetworkResult:
 class RLFAnalysis:
     structurally_attractive: bool | None
     iterative: RLFResult
+    lp: "RLFResult | None"
     verified: bool | None
     m_network: MNetworkResult
+    p_matrix_necessary: bool | None
     n_extremals: int
 
     def summary(self) -> str:
         lines = ["Robust Lyapunov analysis (Al-Radhawi-Angeli-Sontag)",
                  "=" * 52,
                  f"  rank-one extremals      : {self.n_extremals}",
+                 f"  P-matrix necessary cond : {self.p_matrix_necessary}",
                  f"  iterative RLF exists    : {self.iterative.exists}"
                  f" (terminated={self.iterative.terminated})"]
+        if self.lp is not None:
+            lines.append(f"  LP RLF exists           : {self.lp.exists}")
         if self.verified is not None:
             lines.append(f"  verified (decrease LP)  : {self.verified}")
         lines.append(f"  M-network (Max-Min RLF) : "
@@ -365,27 +503,526 @@ class RLFAnalysis:
 
 def analyze_rlf(network: ReactionNetwork,
                 verify: bool = True,
-                max_iter: int = 200) -> RLFAnalysis:
-    """Top-level RLF analysis: attempt the iterative PWL construction and
-    the M-network graphical test, and report whether the network is
-    structurally attractive (admits an RLF, hence cannot oscillate or be
-    multistable for any monotone kinetics).
+                max_iter: int = 200,
+                try_lp: bool = True,
+                lp_partition_max_p: int = 8) -> RLFAnalysis:
+    """Top-level RLF analysis: attempt the iterative PWL construction
+    (Theorem 3), the LP method (LEARN ``ConstructL1``) if the iterative
+    method fails, and the M-network graphical test (Theorem 4). Report
+    whether the network is structurally attractive (admits an RLF,
+    hence cannot oscillate or be multistable for any monotone
+    kinetics).
+
+    The LP method enumerates ``2^p`` sign patterns of the partition
+    matrix ``H = Gamma``, with ``p`` the number of species. It is
+    invoked only when the iterative method fails AND ``p <=
+    lp_partition_max_p`` (default 8, i.e. up to 256 regions). Pass
+    ``try_lp=False`` to disable.
+
+    The LP method's output is verified via
+    :func:`verify_rlf_structural` (LEARN's ``checkRLF`` algorithm),
+    which is the verification corresponding to the LP construction's
+    correctness proof. The iterative method's output is verified via
+    the stricter :func:`verify_rlf` since it produces a C of the form
+    expected by that test.
+
+    ``structurally_attractive`` is:
+
+    * ``False`` when :func:`p_matrix_necessary_condition` refutes the
+      existence of any PWL RLF -- a proof, so it is checked first and
+      overrides every positive result;
+    * ``True`` when a construction succeeded *and* its verification
+      passed;
+    * ``None`` otherwise. In particular the M-network result is a
+      structural *screen*, not a certificate, and never on its own
+      yields ``True``.
     """
     extr = rank_one_extremals(network)
-    it = construct_pwl_rlf_iterative(network, max_iter=max_iter)
+    p_ok = p_matrix_necessary_condition(network)
+    it = construct_pwl_rlf_iterative(network, max_iter=max_iter,
+                                     verify=verify)
     mnet = is_M_network(network)
+    lp_res = None
+    if try_lp and not it.exists and network.num_species <= lp_partition_max_p:
+        lp_res = construct_pwl_rlf_lp(network)
     verified = None
     if verify and it.C is not None and it.exists:
-        verified = verify_rlf(network, it.C)
-    if it.exists and (verified is None or verified):
-        attractive: bool | None = True
-    elif mnet.is_m_network:
+        # construct_pwl_rlf_iterative already ran verify_rlf and would
+        # have cleared ``exists`` had it failed; do not repeat the LPs.
+        verified = True
+    elif (verify and lp_res is not None and lp_res.C is not None
+          and lp_res.exists):
+        verified = verify_rlf_structural(network, lp_res.C)
+    # Order matters. ``p_matrix_necessary_condition() is False`` is a
+    # *proof* that no PWL RLF exists, so it must be consulted before any
+    # sufficient construction and before the M-network screen -- a
+    # refutation always beats a positive test. (If a construction claims
+    # success while the P-matrix condition refutes it, the two disagree
+    # and the honest answer is "undetermined", never "attractive".)
+    attractive: bool | None
+    if p_ok is False:
+        attractive = False
+    elif (it.exists or (lp_res is not None and lp_res.exists)) \
+            and (verified is None or verified):
         attractive = True
-    elif it.terminated and verified is False:
-        attractive = None
     else:
+        # ``is_M_network`` is a *screen* (unit coefficients + connected
+        # species-reaction graph), not the Theorem 4 characterisation and
+        # not a certificate, so it can never upgrade the verdict to True.
         attractive = None
     return RLFAnalysis(
         structurally_attractive=attractive,
-        iterative=it, verified=verified, m_network=mnet,
+        iterative=it, lp=lp_res, verified=verified, m_network=mnet,
+        p_matrix_necessary=p_ok,
         n_extremals=len(extr))
+
+
+# ---------------------------------------------------------------------------
+# P-matrix necessary condition (Al-Radhawi-Sontag SI Theorem 6)
+# ---------------------------------------------------------------------------
+
+
+def p_matrix_necessary_condition(network: ReactionNetwork,
+                                  tol: float = 1e-9) -> bool | None:
+    """The "P-matrix necessary condition" of Al-Radhawi-Sontag (SI
+    Theorem 6 / LEARN ``checkPmatrix.m``).
+
+    A network admits a PWL RLF only if its structural Jacobian
+    :math:`J(\\rho) = -\\Gamma \\,\\mathrm{diag}(\\rho_l) \\nu_{in}^T`
+    has the **P-matrix property** for every positive
+    rate-derivative vector :math:`\\rho > 0`. Equivalently, every
+    principal minor of :math:`J(\\rho)`, expanded as a polynomial in
+    :math:`\\rho`, has only non-negative coefficients.
+
+    The test is performed symbolically via :mod:`sympy`: we build the
+    symbolic Jacobian, enumerate principal minors over all index
+    subsets (when ``n <= 8``) or just the leading ones, and check
+    that the coefficients of the resulting polynomial expansions are
+    non-negative.
+
+    Returns ``True`` if the necessary condition holds (RLF not
+    excluded), ``False`` if a negative coefficient is found
+    (definitively no PWL RLF), ``None`` if inconclusive.
+    """
+    try:
+        import sympy as sp
+    except ImportError:
+        # Fallback to the numerical check at rho = 1.
+        return _p_matrix_numerical_fallback(network, tol)
+    Gamma = network.stoichiometry_matrix.astype(int)        # (n, nu)
+    nu_in = network.reactant_matrix.astype(int)             # (n, nu)
+    n, nu = Gamma.shape
+    # rho_ij = symbolic rate-derivative of reaction j w.r.t. reactant species
+    # i, weighted by A_ij = nu_in[i, j]. Non-zero only if species i is a
+    # reactant of reaction j.
+    rho = sp.zeros(nu, n)
+    for j in range(nu):
+        for i in range(n):
+            if nu_in[i, j] > 0:
+                rho[j, i] = sp.Symbol(f"r_{i+1}_{j+1}", positive=True)
+    # J = -Gamma rho (an n x n symbolic matrix).
+    G_sym = sp.Matrix(Gamma.tolist())
+    J = -G_sym * rho
+    # Enumerate principal minors.
+    from itertools import combinations
+    max_full = 6
+    rng = range(1, n + 1) if n <= max_full else range(1, max_full + 1)
+    for k in rng:
+        for idx in combinations(range(n), k):
+            sub = J.extract(idx, idx)
+            d = sub.det()
+            d = sp.expand(d)
+            if d == 0:
+                continue
+            try:
+                poly = sp.Poly(d)
+                coeffs = poly.coeffs()
+            except sp.PolynomialError:
+                coeffs = [d]
+            for c in coeffs:
+                try:
+                    c_num = float(c)
+                except (TypeError, ValueError):
+                    continue
+                if c_num < -tol:
+                    return False
+    return True
+
+
+def _p_matrix_numerical_fallback(network: ReactionNetwork,
+                                  tol: float) -> bool | None:
+    """Numerical fallback for the P-matrix check at rho = 1."""
+    Gamma = network.stoichiometry_matrix.astype(float)
+    nu_in = network.reactant_matrix.astype(float)
+    J = -Gamma @ nu_in.T
+    n = J.shape[0]
+    from itertools import combinations
+    if n <= 6:
+        for r in range(1, n + 1):
+            for idx in combinations(range(n), r):
+                idx = list(idx)
+                sub = J[np.ix_(idx, idx)]
+                if np.linalg.det(sub) < -tol:
+                    return False
+        return True
+    for r in range(1, n + 1):
+        sub = J[:r, :r]
+        if np.linalg.det(sub) < -tol:
+            return False
+    return True
+
+
+# ---------------------------------------------------------------------------
+# Method #3: Linear-programming construction (Theorem 2 of LEARN paper)
+# ---------------------------------------------------------------------------
+
+
+def _enumerate_sign_patterns(p: int) -> np.ndarray:
+    """All sign patterns sigma in {+1, -1}^p as rows of a (2^p, p)
+    integer array."""
+    if p > 16:
+        raise ValueError(
+            f"LP RLF method does not scale beyond p=16 sign patterns "
+            f"(got p={p}). Use the iterative method instead.")
+    n_pat = 1 << p
+    sigmas = np.ones((n_pat, p), dtype=int)
+    for k in range(n_pat):
+        for j in range(p):
+            if (k >> j) & 1:
+                sigmas[k, j] = -1
+    return sigmas
+
+
+def _region_nonempty(sigma: np.ndarray, H: np.ndarray) -> bool:
+    """Check whether the cone ``W_sigma = {r in R^nu : (sigma * H) r >= 0}``
+    has non-empty interior, with ``r`` ranging over **all** of ``R^nu``.
+
+    Note on the domain, since it is easy to misread: ``construct_pwl_rlf_lp``
+    describes its regions as ``W_k = {r >= 0 : Sigma_k H r >= 0}``, but the
+    partition enumerated here is deliberately over unrestricted ``r``, as in
+    LEARN's ``ConstructL1``. Two things depend on it:
+
+    * ``V(x) = ||C R(x)||_inf`` is an even function, and the LP exploits
+      that by solving for only ``m/2`` coefficient rows: the regions must
+      come in ``+/- sigma`` pairs for the remaining rows to be covered by
+      the ``-c_k`` pieces. Restricting to ``r >= 0`` destroys that pairing.
+    * The regions found over all of ``R^nu`` cover, in particular, every
+      region that meets the non-negative orthant, so the decay constraints
+      imposed on them are a *superset* of those required on the reachable
+      rate vectors ``r = R(x) >= 0``. The construction is therefore sound,
+      merely more conservative than an orthant-only partition would be.
+
+    Bounded formulation: find ``r`` and ``epsilon`` with ``-1 <= r <= 1``,
+    ``epsilon >= 0``, ``(sigma * H) r >= epsilon * 1``, maximising
+    ``epsilon``. The region has non-empty interior iff the optimum is
+    strictly positive. The box only fixes scale: the region is a cone.
+    """
+    from scipy.optimize import linprog
+    nu = H.shape[1]
+    M = sigma[:, None] * H                          # (p, nu)
+    # Variables: r (nu) and epsilon (1). c minimises -epsilon.
+    c = np.zeros(nu + 1)
+    c[-1] = -1.0
+    # Constraints: -M r + epsilon * 1 <= 0   (i.e. M r >= epsilon)
+    A_ub = np.hstack([-M, np.ones((M.shape[0], 1))])
+    b_ub = np.zeros(M.shape[0])
+    bounds = [(-1.0, 1.0)] * nu + [(0.0, None)]
+    res = linprog(c, A_ub=A_ub, b_ub=b_ub, bounds=bounds, method="highs")
+    if res.status != 0:
+        return False
+    return -res.fun > 1e-8
+
+
+def _sign_pattern_mask(Gamma: np.ndarray, S1: np.ndarray,
+                       reactant: np.ndarray) -> tuple:
+    """For each region (row of S1) and each reaction, compute the
+    structural sign pattern of the c_k coefficient.
+
+    For reaction l, let ``In = nu_in[:, l] .* sigma`` -- the reaction's
+    *reactant* multiplicities weighted by the region's sign pattern. The
+    reactants must be read off the reactant matrix ``nu_in`` and not from
+    the negative part of the net stoichiometry ``max(0, -g_l)``: a
+    catalyst (``A -> A + B``) has ``g_A = 0`` and an autocatalyst
+    (``X -> 2X``) has ``g_X = +1``, so the net-stoichiometry reading
+    silently drops them and emits ``NaN`` (no constraint) where a sign
+    constraint is required. Then:
+
+    * if ``In`` has both positive and negative entries (conflicting
+      signs across reactants), the coefficient must be **zero** in
+      this region: ``C_mask[j, l] = 0``;
+    * if ``In`` is non-negative with at least one positive entry,
+      the reaction drives the function down on this region, so the
+      coefficient must be **non-positive**: ``C_mask[j, l] = -1``;
+    * if ``In`` is non-positive with at least one negative entry,
+      the reaction drives it up, so ``C_mask[j, l] = +1``;
+    * otherwise no reactants are active in this region (e.g. input
+      reaction), no constraint: ``C_mask[j, l] = NaN``.
+
+    Following ``ConstructL1.m`` in LEARN.
+    """
+    n = Gamma.shape[0]
+    r = Gamma.shape[1]
+    m = S1.shape[0]
+    C_mask = np.full((m, r), np.nan)
+    active_reactions = set()
+    for j in range(m):
+        sigma = S1[j, :n]
+        for l in range(r):
+            # In = nu_in[:, l] .* sigma  (true reactant multiplicities)
+            In = reactant[:, l] * sigma
+            mx = In.max() if In.size > 0 else 0.0
+            mn = In.min() if In.size > 0 else 0.0
+            if mx * mn < 0:
+                # conflicting signs among reactants
+                C_mask[j, l] = 0.0
+                active_reactions.add(l)
+            elif mx > 0:
+                C_mask[j, l] = -1.0
+                active_reactions.add(l)
+            elif mn < 0:
+                C_mask[j, l] = 1.0
+                active_reactions.add(l)
+            # else NaN, no constraint
+    r0 = sorted(active_reactions)
+    return C_mask, r0
+
+
+def construct_pwl_rlf_lp(
+    network: ReactionNetwork,
+    H_extra: np.ndarray | None = None,
+    convex: bool = False,
+    tol: float = 1e-6,
+) -> RLFResult:
+    """Construct a piecewise-linear-in-rates RLF via the LP method of
+    Al-Radhawi-Angeli-Sontag, mirroring the ``ConstructL1`` routine in
+    the LEARN MATLAB package.
+
+    The PWL RLF has the form
+    ``V(x) = ||C R(x)||_inf = max_k |c_k^T R(x)|``,
+    on sign-pattern regions of the partition matrix
+    ``H = [Gamma; H_extra]`` (default ``H = Gamma``). Following LEARN,
+    the regions ``W_k = {r : Sigma_k H r >= 0}`` are enumerated over
+    *unrestricted* ``r``, so that they come in ``+/- Sigma_k`` pairs and
+    only ``m/2`` coefficient rows need to be solved for (the rest are the
+    ``-c_k`` pieces of ``||C R(x)||_inf``); see :func:`_region_nonempty`
+    for why this is sound but conservative relative to the reachable rate
+    set ``r = R(x) >= 0``. For each non-empty region the LP
+    finds the coefficient row ``c_k`` and a non-negative multiplier
+    ``xi`` (Sum-of-Currents form, ``w = 1`` in LEARN), with:
+
+    * structural sign constraints: ``c_k[l]`` has the sign pattern
+      forced by the reaction's reactants in the region;
+    * Farkas decomposition: ``c_k = xi^T Sigma_k H``;
+    * kernel: ``C v = 0`` for every ``v in ker Gamma``;
+    * non-triviality: ``1^T xi >= 2``.
+
+    The L1 objective ``sum |c_kl|`` encourages sparse RLFs.
+
+    .. note:: **Known limitation: a single shared multiplier.**
+
+       LEARN's ``ConstructL1`` gives every region its own multiplier row
+       ``xi_k``, so that ``c_k = xi_k^T Sigma_k H``. This implementation
+       uses **one** multiplier row ``xi`` shared by all regions. The
+       search is therefore strictly smaller than the paper's: the LP can
+       fail (``exists=False``) on networks for which LEARN's method would
+       find an RLF. It is *not* unsound -- a returned ``C`` is still
+       checked with :func:`verify_rlf_structural` by :func:`analyze_rlf`,
+       and a negative result is reported honestly as "LP infeasible", not
+       as a proof that no RLF exists.
+
+       Simply widening ``xi`` to one row per region is **not** a correct
+       fix and was tried: the shared row silently couples the pieces
+       across regions, standing in for the neighbour-region continuity
+       constraints of LEARN's full ``ConstructLP`` form, which are not
+       encoded here. Decoupling the multipliers without also adding those
+       constraints lets the LP return piece sets that are optimal for the
+       L1 objective yet fail :func:`verify_rlf_structural` (observed on
+       the enzymatic loop ``E + S <-> ES -> E + P`` and on McKeithan
+       proofreading). A genuine fix must add the continuity constraints
+       together with the per-region multipliers.
+
+    Parameters
+    ----------
+    network : ReactionNetwork
+    H_extra : ndarray, optional
+        Additional rows to append to the default partition ``H =
+        Gamma``. Per the paper, candidates like ``gamma_i +/- gamma_j``
+        often help.
+    convex : bool
+        Reserved for the full ``ConstructLP`` form with the
+        neighbour-region convexity constraints. Not implemented: passing
+        ``True`` raises :class:`NotImplementedError` rather than silently
+        returning the non-convex construction.
+    tol : float
+        Numerical tolerance for rank and sign checks.
+
+    Returns
+    -------
+    RLFResult
+        The matrix C has ``2 m/2 = m`` rows representing both ``+c_k``
+        and ``-c_k`` so ``V(x) = max_k c_k^T R(x)`` (the toolkit's
+        convention) coincides with ``max_k |c_k^T R(x)|`` (LEARN's
+        convention).
+    """
+    if convex:
+        raise NotImplementedError(
+            "construct_pwl_rlf_lp(convex=True) is not implemented: the "
+            "neighbour-region convexity constraints of LEARN's full "
+            "ConstructLP form are not encoded here. Call with "
+            "convex=False (the default) for the Sum-of-Currents form.")
+    try:
+        import cvxpy as cp
+    except ImportError:
+        return RLFResult(
+            exists=None, C=None, method="LP (LEARN ConstructL1)",
+            terminated=False, iterations=0,
+            detail="cvxpy not installed; LP method requires cvxpy.")
+    extr = rank_one_extremals(network)
+    Gamma = extr.Gamma                              # (n, nu)
+    n, nu = Gamma.shape
+
+    # Partition matrix H: default = Gamma rows; append extras if given.
+    H = Gamma.copy()
+    if H_extra is not None:
+        H = np.vstack([H, np.asarray(H_extra, dtype=float)])
+    ne = H.shape[0]
+    if ne > 10:
+        return RLFResult(
+            exists=None, C=None, method="LP (LEARN ConstructL1)",
+            terminated=False, iterations=0,
+            detail=f"LP method skipped: partition has {ne} rows; would "
+                   f"require enumerating up to {1<<ne} sign patterns.")
+
+    # Step 1: enumerate non-empty regions via sign patterns of H r.
+    all_sigmas = _enumerate_sign_patterns(ne)
+    S1_list = []
+    for sigma in all_sigmas:
+        if _region_nonempty(sigma, H):
+            S1_list.append(sigma)
+    if not S1_list:
+        return RLFResult(
+            exists=False, C=None, method="LP (LEARN ConstructL1)",
+            terminated=True, iterations=0,
+            detail="No non-empty region in the partition.")
+    S1 = np.array(S1_list, dtype=float)             # (m, ne)
+    m = S1.shape[0]
+    # The paper says we have m regions but they come in +/- symmetric
+    # pairs, so we work with m/2 distinct c_k. If m is odd (numerical
+    # edge case), use m unmodified.
+    if m % 2 == 0:
+        m_half = m // 2
+    else:
+        m_half = m
+
+    # Step 2: structural sign-pattern mask C_mask for c_k.
+    C_mask, r0 = _sign_pattern_mask(Gamma, S1,
+                                    network.reactant_matrix.astype(float))
+
+    # Step 3: CVX LP problem.
+    Q = cp.Variable((m_half, nu))
+    # A SINGLE Farkas multiplier row shared by every region. LEARN's
+    # ConstructL1 uses one row per region; see the "Known limitation"
+    # note in the docstring for why decoupling them here, without the
+    # neighbour-region continuity constraints, is not a valid fix.
+    L = cp.Variable((1, ne), nonneg=True)
+
+    constraints = []
+    # 3a. Sign-pattern constraints on Q for the first m_half regions.
+    for j in range(m_half):
+        for l in r0:
+            mask = C_mask[j, l]
+            if mask == 0:
+                constraints.append(Q[j, l] == 0)
+            elif mask == -1:
+                constraints.append(Q[j, l] <= 0)
+            elif mask == 1:
+                constraints.append(Q[j, l] >= 0)
+            # else NaN: no constraint
+    # 3b. Q * V == 0  where V is a basis of ker Gamma.
+    u_, sv_, vh_ = np.linalg.svd(Gamma, full_matrices=True)
+    rank_G = int(np.sum(sv_ > 1e-9))
+    if rank_G < nu:
+        V = vh_[rank_G:].T                           # (nu, nu - rank)
+        constraints.append(Q @ V == 0)
+    # 3c. L >= 0 (already declared nonneg).
+    # 3d. Non-triviality: the shared multiplier row sums to >= 2.
+    constraints.append(cp.sum(L) >= 2.0)
+    # 3e. Farkas decomposition: Q[j, :] == L * diag(S1[j, :]) * H, for
+    #     each j in 1..m_half, with L shared across regions.
+    for j in range(m_half):
+        sigma_j = S1[j, :]
+        Sj_H = sigma_j[:, None] * H                  # (ne, nu)
+        constraints.append(Q[j, :] == cp.reshape(L @ Sj_H, (nu,), order='C'))
+
+    # Objective: L1 norm of Q.
+    obj = cp.Minimize(cp.sum(cp.abs(Q)))
+    prob = cp.Problem(obj, constraints)
+    try:
+        prob.solve(solver="SCS", verbose=False)
+    except Exception as e:
+        return RLFResult(
+            exists=None, C=None, method="LP (LEARN ConstructL1)",
+            terminated=False, iterations=0,
+            detail=f"LP solve failed: {e}")
+    if prob.status not in ("optimal", "optimal_inaccurate"):
+        return RLFResult(
+            exists=False, C=None, method="LP (LEARN ConstructL1)",
+            terminated=True, iterations=1,
+            detail=f"LP infeasible (status={prob.status}).")
+
+    Q_val = np.asarray(Q.value)
+    # Normalise per LEARN: divide by the smallest nonzero magnitude.
+    nz = np.abs(Q_val)[np.abs(Q_val) > 1e-5]
+    if nz.size > 0:
+        Q_val = Q_val / nz.min()
+    # Round small entries to zero, and snap near-integer entries to the
+    # nearest integer to clean up SCS numerical noise.
+    Q_val = np.where(np.abs(Q_val) < 1e-6, 0.0, Q_val)
+    rounded = np.round(Q_val)
+    snap_mask = np.abs(Q_val - rounded) < 1e-3
+    Q_val = np.where(snap_mask, rounded, Q_val)
+    # Drop duplicate and zero rows.
+    Q_unique = _unique_rows(Q_val, tol=1e-6)
+    if Q_unique.shape[0] == 0:
+        return RLFResult(
+            exists=False, C=Q_val, method="LP (LEARN ConstructL1)",
+            terminated=True, iterations=1,
+            detail="LP solution is degenerate (all rows zero).")
+    # Check that ker C contains ker Gamma (LEARN's requirement).
+    if rank_G < nu:
+        V = vh_[rank_G:].T
+        if np.abs(Q_unique @ V).max() > 1e-4:
+            return RLFResult(
+                exists=False, C=Q_unique, method="LP (LEARN ConstructL1)",
+                terminated=True, iterations=1,
+                detail="LP found candidate but ker C does not contain "
+                       "ker Gamma; not a genuine RLF.")
+    # Return the undoubled m_half x nu matrix. The PWL RLF is
+    #     V(x) = ||C R(x)||_inf = max_k |c_k^T R(x)|.
+    # To pass verify_rlf (which uses V(x) = max_k c_k^T R(x)), the
+    # caller should pass np.vstack([C, -C]) which encodes the same
+    # function. But verify_rlf_structural uses LEARN's sign-pattern
+    # test directly on the single set.
+    return RLFResult(
+        exists=True, C=Q_unique, method="LP (LEARN ConstructL1)",
+        terminated=True, iterations=1,
+        detail=f"PWL RLF found via LP-Sum-of-Currents with partition of "
+               f"{ne} rows and {m} non-empty sign regions; V(x) = "
+               f"||C R(x)||_inf with {Q_unique.shape[0]} signed pieces.")
+
+
+def _unique_rows(M: np.ndarray, tol: float = 1e-6) -> np.ndarray:
+    """Remove duplicate and zero rows of a matrix."""
+    keep = []
+    for row in M:
+        if np.linalg.norm(row) < tol:
+            continue
+        dup = False
+        for k in keep:
+            if np.linalg.norm(row - k) < tol or np.linalg.norm(row + k) < tol:
+                dup = True; break
+        if not dup:
+            keep.append(row)
+    if not keep:
+        return np.zeros((0, M.shape[1]))
+    return np.array(keep)

@@ -24,7 +24,7 @@ moments      Moment-closure solvers (mean-field, normal, lognormal,
 phasetype    Phase-type distributions and the Briat-Khammash (2018)
              reaction-network construction for PH-distributed delays.
 irreducibility
-             Irreducible state-space analysis (Gupta and Khammash 2015).
+             Irreducible state-space analysis (Gupta and Khammash 2018).
 foster_lyapunov
              Stochastic ergodicity via linear Foster-Lyapunov functions
              (Gupta, Briat and Khammash 2014) with interval / robust /
@@ -122,7 +122,13 @@ from .foster_lyapunov import (
     CharacteristicData,
     ErgodicityResult,
     characteristic_matrix,
+    check_ergodicity,
+    check_interval_ergodicity,
+    check_robust_ergodicity,
+    check_sign_ergodicity,
+    check_structural_ergodicity,
     sign_pattern_matrix,
+    # Deprecated test_* aliases (renamed to check_*; kept for back-compat).
     test_ergodicity,
     test_interval_ergodicity,
     test_robust_ergodicity,
@@ -148,10 +154,24 @@ from .rlf import (
     RLFResult,
     analyze_rlf,
     construct_pwl_rlf_iterative,
+    construct_pwl_rlf_lp,
     is_M_network,
     maxmin_rlf,
+    p_matrix_necessary_condition,
     rank_one_extremals,
     verify_rlf,
+    verify_rlf_structural,
+)
+from .bdc import (
+    BDCDecomposition,
+    DualNetwork,
+    StructuralNonSingularity,
+    StructuralStabilityResult,
+    bdc_decomposition,
+    dual_is_structurally_stable,
+    dual_network,
+    is_structurally_stable_bdc,
+    structural_non_singularity,
 )
 from .visualization import (
     plot_distribution_waterfall,
@@ -185,7 +205,11 @@ from .crn_properties import (
 from .acr import (
     ACRIntegrator,
     ACRResult,
+    check_acr,
+    check_kms_structural_acr,
+    check_shinar_feinberg_acr,
     construct_acr_integrator,
+    # Deprecated test_* aliases (renamed to check_*; kept for back-compat).
     test_acr,
     test_kms_structural_acr,
     test_shinar_feinberg_acr,
@@ -193,7 +217,9 @@ from .acr import (
 from .rpa import (
     RPAIntegrator,
     RPAResult,
+    check_rpa,
     construct_rpa_integrator,
+    # Deprecated test_* alias (renamed to check_rpa; kept for back-compat).
     test_rpa,
 )
 from .adaptation import (
@@ -261,7 +287,7 @@ __all__ = [
     # Phase-type
     "PhaseType",
     "augment_with_phase_delays",
-    # Irreducibility (Gupta-Khammash 2015)
+    # Irreducibility (Gupta-Khammash 2018)
     "AbsorbingStates",
     "ConservationAnalysis",
     "IrreducibilityResult",
@@ -275,7 +301,13 @@ __all__ = [
     "CharacteristicData",
     "ErgodicityResult",
     "characteristic_matrix",
+    "check_ergodicity",
+    "check_interval_ergodicity",
+    "check_robust_ergodicity",
+    "check_sign_ergodicity",
+    "check_structural_ergodicity",
     "sign_pattern_matrix",
+    # Deprecated ergodicity aliases (renamed check_*; removed in a future release)
     "test_ergodicity",
     "test_interval_ergodicity",
     "test_robust_ergodicity",
@@ -299,10 +331,23 @@ __all__ = [
     "RLFResult",
     "analyze_rlf",
     "construct_pwl_rlf_iterative",
+    "construct_pwl_rlf_lp",
     "is_M_network",
     "maxmin_rlf",
+    "p_matrix_necessary_condition",
     "rank_one_extremals",
     "verify_rlf",
+    "verify_rlf_structural",
+    # Blanchini BDC decomposition and dual networks
+    "BDCDecomposition",
+    "DualNetwork",
+    "StructuralNonSingularity",
+    "StructuralStabilityResult",
+    "bdc_decomposition",
+    "dual_is_structurally_stable",
+    "dual_network",
+    "is_structurally_stable_bdc",
+    "structural_non_singularity",
     # Visualization
     "plot_distribution_waterfall",
     "plot_joint_heatmap",
@@ -331,14 +376,20 @@ __all__ = [
     # ACR (Shinar-Feinberg, Cappelletti-Gupta-Khammash)
     "ACRIntegrator",
     "ACRResult",
+    "check_acr",
+    "check_kms_structural_acr",
+    "check_shinar_feinberg_acr",
     "construct_acr_integrator",
+    # Deprecated ACR aliases (renamed check_*; removed in a future release)
     "test_acr",
     "test_kms_structural_acr",
     "test_shinar_feinberg_acr",
     # maxRPA (Gupta-Khammash)
     "RPAIntegrator",
     "RPAResult",
+    "check_rpa",
     "construct_rpa_integrator",
+    # Deprecated maxRPA alias (renamed check_rpa; removed in a future release)
     "test_rpa",
     # Unified entry point
     "AdaptationAnalysis",
@@ -363,4 +414,4 @@ __all__ = [
     "reconstruct_fluxes",
 ]
 
-__version__ = "0.8.0"
+__version__ = "0.10.0"
