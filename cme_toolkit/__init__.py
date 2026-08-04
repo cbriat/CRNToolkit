@@ -2,9 +2,13 @@
 cme_toolkit
 ===========
 
-A Python toolkit for the direct numerical solution and stochastic
-simulation of the Chemical Master Equation (CME) of a stochastic reaction
-network.
+A Python toolkit for the analysis and simulation of (bio)chemical reaction
+networks across complementary regimes: stochastic analysis of the Chemical
+Master Equation (CME) via finite state projection and a tensor-structured
+operator, the Gillespie family of stochastic simulation algorithms, moment
+closure and phase-type delays, deterministic reaction-rate-equation analysis
+(independent of the CME), structural reaction-network theory (deficiency,
+balance, ACR/RPA, buffering), and stability and ergodicity certificates.
 
 Submodules
 ----------

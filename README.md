@@ -1,123 +1,152 @@
 # cme_toolkit
 
-[![tests](https://github.com/corentinbriat/SRNTools/actions/workflows/tests.yml/badge.svg)](https://github.com/corentinbriat/SRNTools/actions/workflows/tests.yml)
-[![manual](https://github.com/corentinbriat/SRNTools/actions/workflows/build-manual.yml/badge.svg)](https://github.com/corentinbriat/SRNTools/actions/workflows/build-manual.yml)
+[![tests](https://github.com/cbriat/SRNTools/actions/workflows/tests.yml/badge.svg)](https://github.com/cbriat/SRNTools/actions/workflows/tests.yml)
+[![manual](https://github.com/cbriat/SRNTools/actions/workflows/build-manual.yml/badge.svg)](https://github.com/cbriat/SRNTools/actions/workflows/build-manual.yml)
 [![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-A Python toolkit for the analysis and simulation of the Chemical Master
-Equation (CME) of a stochastic reaction network. Covers direct numerical
-solution via finite state projection, sample-path simulation via the
-Gillespie family of algorithms (including delays and time-varying
-propensities), moment-closure approximations, and phase-type approximation
-of delays with the exact Briat-Khammash reaction-network augmentation.
+A Python toolkit for the analysis and simulation of (bio)chemical reaction
+networks. It treats a network from several complementary points of view:
+the stochastic Chemical Master Equation (CME), sample-path simulation, the
+deterministic reaction-rate equation, and the purely structural (topology-
+and kinetics-independent) theory of the network. These are organised as
+distinct pillars rather than a single CME pipeline: the stochastic and
+CME-based methods are one part of the package, alongside deterministic
+dynamical-systems analysis and structural chemical-reaction-network theory.
+
+The package name is historical -- it began as a CME solver -- but the CME
+is now only one of its pillars, so the name should not be read as a
+description of its scope.
+
+> **Author / citation.** Written by Corentin Briat. If you use it in
+> published work, please cite it via [`CITATION.cff`](CITATION.cff).
 
 ## What it does
 
-Given a reaction network, `cme_toolkit` provides five complementary
-toolchains for analyzing its dynamics:
+Given a reaction network, `cme_toolkit` provides the following pillars.
 
-* **Finite State Projection** for direct numerical solution of the CME.
-  * `solve_fsp` integrates `dp/dt = A p` to a given target time with the
-    Munsky-Khammash error bound certified by the absorbing-state mass.
-  * `solve_sfsp` computes the stationary distribution as the right
-    nullspace of the stabilised (sFSP) generator, with the
-    Foster-Lyapunov convergence criterion of Gupta-Mikelson-Khammash.
-  * `solve_fsp_tensor` stores the same operator as a Kronecker sum and
-    contracts directly, avoiding the full sparse matrix.
-* **Stochastic Simulation Algorithms** (`cme_toolkit.ssa`):
-  * `direct_method`, `first_reaction_method`, and the Gibson-Bruck
-    `next_reaction_method` for time-homogeneous networks.
-  * `modified_next_reaction` (Anderson 2007) for time-varying
-    propensities via internal-time Poisson clocks.
-  * `tau_leap` with optional Cao-Gillespie-Petzold adaptive step.
-  * `delay_ssa` (Bratsun et al. 2005; Cai 2007) for reactions with
-    arbitrary delay distributions, including phase-type.
-* **Moment closure** (`cme_toolkit.moments`):
-  * Symbolic derivation (via `sympy`) of the raw-moment ODE hierarchy up
-    to a chosen order, closed with `mean_field`, `normal`, `lognormal`,
-    `poisson`, or `derivative_matching`. Integrated with
-    `scipy.integrate.solve_ivp`.
-* **Phase-type distributions** (`cme_toolkit.phasetype`):
-  * `PhaseType` class with named constructors (`exponential`, `erlang`,
-    `hyperexponential`, `hyper_erlang`, `coxian`), `from_moments` for
-    two-moment matching, and `fit_em` for EM-based hyper-Erlang
-    fitting from samples.
-  * `augment_with_phase_delays(network)` performs the
-    Briat-Khammash 2018 exact augmentation: each PH-distributed delay
-    is replaced by a finite-dimensional unimolecular sub-network of
-    phase species, producing a delay-free network whose joint
-    distribution over original species matches the delayed network
-    exactly.
-* **Structural and stability analysis**:
-  * **Irreducibility** (`cme_toolkit.irreducibility`): the
-    Gupta-Khammash (2018) test for whether the non-negative orthant is
-    the unique irreducible state-space, via absorbing-state detection,
-    birth/death cascades, the Hermite-normal-form lattice condition
-    (Theorem 4.6), and conservation-law / bounded-species analysis.
-  * **Foster-Lyapunov ergodicity** (`cme_toolkit.foster_lyapunov`): the
-    Gupta-Briat-Khammash (2014) linear-Lyapunov tests with LP (`A v < 0`
-    and the `N_q` cone), SDP (`M(v) <= 0`), and copositive (SDP +
-    nonnegative) certificates, plus interval / robust / sign /
-    structural variants from Briat-Khammash (2021). Reports the
-    first-moment bound `c1/c2` and ergodicity decay rate.
-  * **Deterministic analysis** (`cme_toolkit.deterministic`):
-    reaction-rate-equation simulation, multistart steady-state finding,
-    and Jacobian and quadratic-Lyapunov stability classification
-    (recovers Schlogl bistability).
-  * **Robust Lyapunov Functions** (`cme_toolkit.rlf`): the
-    Al-Radhawi-Angeli-Sontag (2020) LEARN framework certifying
-    structural attractivity via rank-one extremals, the iterative
-    convex piecewise-linear RLF construction (Theorem 3), the
-    LP-based construction (Method #3, `ConstructL1`), the graphical
-    Max-Min / M-network test (Theorem 4), strict and structural
-    verification routines (`verify_rlf`, `verify_rlf_structural`),
-    and the P-matrix necessary condition via symbolic principal-minor
-    expansion.
-  * **BDC decomposition and structural stability**
-    (`cme_toolkit.bdc`): the Blanchini-Giordano (Automatica 2014,
-    2017) structural Jacobian factorisation `J(x) = B D(x) C` and
-    structural Hurwitz test, plus the dual-network construction of
-    Blanchini-Giordano (IEEE L-CSS 2022). Kinetics-independent: the same
-    test applies to mass-action, Michaelis-Menten, Hill, and any
-    monotone propensities.
-* **Visualization** (`cme_toolkit.visualization`): a 3D waterfall plot
-  for distributions over time `p(x; t)` (paired with
-  `solve_fsp_timeseries`, which evaluates the CME at every requested
-  time point exactly), and a 2D heatmap of a joint distribution with
-  the two marginals drawn on the top and right.
-* **SBML I/O** (`cme_toolkit.sbml`): read and write SBML Level 3
-  documents via libsbml. Mass-action kinetic laws are detected and
-  round-tripped exactly; other rate laws (Hill, Michaelis-Menten,
-  arbitrary MathML) are imported as custom propensities. Optional
-  extra `[sbml]`.
-* **Adaptation analysis** (`cme_toolkit.crn_structure`, `acr`, `rpa`,
-  `adaptation`, `araujo_liotta`, `buffering`): a cascade of
-  structural properties. CRN structure reports complexes, linkage
-  classes, deficiency, and the Feinberg Deficiency Zero / One
-  Theorem verdicts. ACR detection uses the Shinar-Feinberg (2010)
-  theorem and a Karp-Millan-Salaria-Shiu structural extension, with
-  the Cappelletti-Gupta-Khammash (2020) linear integrator
-  construction. maxRPA detection uses the Gupta-Khammash (2022)
-  characterization in both deterministic and stochastic settings,
-  with integrator extraction. The **Araujo-Liotta (2023)
-  Gröbner-basis** method extracts the RPA polynomial and the
-  symbolic setpoint in mass-action networks of arbitrary deficiency.
-  The **Hirono-Gupta-Khammash (2025) topological buffering
-  framework** and the **Hong-Moon-Hirono-Kim (2025) strong buffering
-  structures** identify all RPA properties using only the network
-  topology (no kinetic assumption), in polynomial time, plus the
-  canonical Schur-complement network reduction. The unified
-  `analyze_adaptation` entry point reports the strongest established
-  property.
-* **CRN structural and algebraic properties** (`cme_toolkit.crn_properties`):
-  individual predicates `is_weakly_reversible`, `is_reversible`,
-  `is_consistent`, `is_complex_balanced` (Horn-Jackson + algebraic),
-  `is_detailed_balanced` (Wegscheider conditions on each fundamental
-  cycle, with violation reporting), `is_endotactic` /
-  `is_strongly_endotactic` (Gopalkrishnan-Miller-Shiu 2014), plus the
-  unified `deficiency_report` audit and a `plot_reaction_graph`
-  directed-graph visualization.
+### Stochastic / CME analysis
+
+Direct numerical solution of the CME by Finite State Projection
+(`cme_toolkit.fsp`, `sfsp`, `tensor`):
+
+* `solve_fsp` integrates `dp/dt = A p` to a given target time with the
+  Munsky-Khammash error bound certified by the absorbing-state mass.
+* `solve_sfsp` computes the stationary distribution as the right nullspace
+  of the stabilised (sFSP) generator, with the Foster-Lyapunov convergence
+  criterion of Gupta-Mikelson-Khammash.
+* `solve_fsp_tensor` stores the same operator as a Kronecker sum and
+  contracts directly, avoiding the full sparse matrix.
+
+### Stochastic simulation (SSA)
+
+Sample-path simulation via the Gillespie family (`cme_toolkit.ssa`):
+
+* `direct_method`, `first_reaction_method`, and the Gibson-Bruck
+  `next_reaction_method` for time-homogeneous networks.
+* `modified_next_reaction` (Anderson 2007) for time-varying propensities
+  via internal-time Poisson clocks.
+* `tau_leap` with optional Cao-Gillespie-Petzold adaptive step.
+* `delay_ssa` (Bratsun et al. 2005; Cai 2007) for reactions with arbitrary
+  delay distributions, including phase-type.
+
+### Moment closure and phase-type delays
+
+* **Moment closure** (`cme_toolkit.moments`): symbolic derivation (via
+  `sympy`) of the raw-moment ODE hierarchy up to a chosen order, closed
+  with `mean_field`, `normal`, `lognormal`, `poisson`, or
+  `derivative_matching`, and integrated with `scipy.integrate.solve_ivp`.
+* **Phase-type distributions** (`cme_toolkit.phasetype`): the `PhaseType`
+  class with named constructors (`exponential`, `erlang`,
+  `hyperexponential`, `hyper_erlang`, `coxian`), `from_moments` for
+  two-moment matching, and `fit_em` for EM-based hyper-Erlang fitting from
+  samples. `augment_with_phase_delays(network)` performs the Briat-Khammash
+  (2018) exact augmentation: each PH-distributed delay is replaced by a
+  finite-dimensional unimolecular sub-network of phase species, producing a
+  delay-free network whose joint distribution over the original species
+  matches the delayed network exactly.
+
+### Deterministic analysis
+
+`cme_toolkit.deterministic` operates on the **reaction-rate equation
+(RRE) / mean-field description** of the network and is **independent of the
+CME**: it never builds or solves the master equation. It provides
+reaction-rate-equation integration (`simulate_deterministic`), multistart
+steady-state finding on the stoichiometric compatibility class
+(`steady_states`), and equilibrium stability classification via the
+Jacobian spectrum (`local_stability`) and a quadratic Lyapunov function
+from the Lyapunov equation (`lyapunov_stability`). It recovers, for
+instance, Schlogl bistability.
+
+### Structural CRN theory
+
+Topology- and (mostly) kinetics-independent structural properties:
+
+* **CRN structure** (`cme_toolkit.crn_structure`): complexes, linkage
+  classes, strong-linkage classes, deficiency, and the Feinberg Deficiency
+  Zero / One Theorem verdicts.
+* **Structural and algebraic predicates** (`cme_toolkit.crn_properties`):
+  `is_weakly_reversible`, `is_reversible`, `is_consistent`,
+  `is_complex_balanced` (Horn-Jackson + algebraic), `is_detailed_balanced`
+  (Wegscheider conditions on each fundamental cycle, with violation
+  reporting), and `is_endotactic` / `is_strongly_endotactic`
+  (Gopalkrishnan-Miller-Shiu 2014), plus the unified `deficiency_report`
+  audit and a `plot_reaction_graph` visualization.
+* **Adaptation, ACR and RPA** (`cme_toolkit.acr`, `rpa`, `adaptation`,
+  `araujo_liotta`, `buffering`): ACR detection via the Shinar-Feinberg
+  (2010) theorem and a Karp-Millan-Salaria-Shiu structural extension, with
+  the Cappelletti-Gupta-Khammash (2020) linear integrator construction;
+  maxRPA detection via the Gupta-Khammash (2022) characterization
+  (deterministic and stochastic) with integrator extraction; the
+  Araujo-Liotta (2023) Gröbner-basis method extracting the RPA polynomial
+  and symbolic setpoint in mass-action networks of arbitrary deficiency;
+  and the Hirono-Gupta-Khammash (2025) topological buffering framework plus
+  Hong-Moon-Hirono-Kim (2025) strong buffering structures, which identify
+  RPA properties from the network topology alone (no kinetic assumption) in
+  polynomial time. The `analyze_adaptation` entry point reports the
+  strongest established property.
+
+### Stability and ergodicity certificates
+
+Certificates for the long-term behaviour of the network:
+
+* **Foster-Lyapunov ergodicity** (`cme_toolkit.foster_lyapunov`): the
+  Gupta-Briat-Khammash (2014) linear-Lyapunov tests with LP (`A v < 0` and
+  the `N_q` cone), SDP (`M(v) <= 0`), and copositive (SDP + nonnegative)
+  certificates, plus interval / robust / sign / structural variants from
+  Briat-Khammash (2021). Reports the first-moment bound `c1/c2` and the
+  ergodicity decay rate.
+* **Robust Lyapunov Functions** (`cme_toolkit.rlf`): the
+  Al-Radhawi-Angeli-Sontag (2020) LEARN framework certifying structural
+  attractivity via rank-one extremals, the iterative convex
+  piecewise-linear RLF construction (Theorem 3), the LP-based construction
+  (Method #3, `ConstructL1`), the graphical Max-Min / M-network test
+  (Theorem 4), strict and structural verification (`verify_rlf`,
+  `verify_rlf_structural`), and the P-matrix necessary condition via
+  symbolic principal-minor expansion.
+* **BDC structural stability and dual networks** (`cme_toolkit.bdc`): the
+  Blanchini-Giordano (Automatica 2014, 2017) structural Jacobian
+  factorisation `J(x) = B D(x) C` and structural Hurwitz test, plus the
+  dual-network construction of Blanchini-Giordano (IEEE L-CSS 2022). The
+  test is kinetics-independent: it applies to mass-action,
+  Michaelis-Menten, Hill, and any monotone propensities.
+* **Irreducibility** (`cme_toolkit.irreducibility`): the Gupta-Khammash
+  (2018) test for whether the non-negative orthant is the unique
+  irreducible state space, via absorbing-state detection, birth/death
+  cascades, the Hermite-normal-form lattice condition (Theorem 4.6), and
+  conservation-law / bounded-species analysis.
+
+### Supporting tools
+
+* **Visualization** (`cme_toolkit.visualization`): a 3D waterfall plot for
+  distributions over time `p(x; t)` (paired with `solve_fsp_timeseries`,
+  which evaluates the CME at every requested time point exactly), and a 2D
+  heatmap of a joint distribution with the two marginals drawn on the top
+  and right.
+* **SBML I/O** (`cme_toolkit.sbml`): read and write SBML Level 3 documents
+  via libsbml. Mass-action kinetic laws are detected and round-tripped
+  exactly; other rate laws (Hill, Michaelis-Menten, arbitrary MathML) are
+  imported as custom propensities. Optional extra `[sbml]`.
 
 A user manual covering theory, API, and worked examples is in
 [`docs/manual.pdf`](docs/manual.pdf). Executable scripts are under
@@ -127,17 +156,17 @@ A user manual covering theory, API, and worked examples is in
 ## Installation
 
 ```bash
-git clone https://github.com/corentinbriat/SRNTools.git
+git clone https://github.com/cbriat/SRNTools.git
 cd SRNTools
 pip install -e .
 ```
 
-Runtime dependencies are NumPy, SciPy, and SymPy (the last only needed
-by the moments module). The structural-analysis tools work out of the
-box with SciPy alone, but the semidefinite and copositive ergodicity
-certificates and the graphical RLF test gain `cvxpy` and `networkx` from
-the optional `analysis` extra (they degrade gracefully when absent). To
-also build the notebooks, install the relevant extras:
+Runtime dependencies are NumPy, SciPy, and SymPy (the last only needed by
+the moments module). The structural-analysis tools work out of the box with
+SciPy alone, but the semidefinite and copositive ergodicity certificates
+and the graphical RLF test gain `cvxpy` and `networkx` from the optional
+`analysis` extra (they degrade gracefully when absent). To also build the
+notebooks, install the relevant extras:
 
 ```bash
 pip install -e ".[analysis]"        # cvxpy + networkx for SDP / graph tests
@@ -145,10 +174,10 @@ pip install -e ".[sbml]"            # python-libsbml for SBML I/O
 pip install -e ".[notebook]"        # jupyter stack
 ```
 
-Importing the package is cheap: `import cme_toolkit` loads lazily
-(PEP 562), so the heavy optional dependencies (`cvxpy`, `libsbml`) and
-even `sympy` are pulled in only the first time you use a tool that needs
-them, not at import time.
+Importing the package is cheap: `import cme_toolkit` loads lazily (PEP 562),
+so the heavy optional dependencies (`cvxpy`, `libsbml`) and even `sympy` are
+pulled in only the first time you use a tool that needs them, not at import
+time.
 
 ## 60-second tour
 
@@ -177,7 +206,7 @@ The stationary distribution matches Poisson(8) within machine precision.
 
 ### SSA, moments, and phase-type delays
 
-The same network with each of the new toolchains:
+The same network with each of the sample-path and approximation toolchains:
 
 ```python
 from cme_toolkit import (
@@ -224,6 +253,48 @@ ens = modified_next_reaction(tv_net, [0], t_final=30.0,
                               n_trajectories=400, seed=1)
 ```
 
+### Deterministic and structural analysis (no CME)
+
+The deterministic and structural pillars do not touch the master equation.
+The first block solves the reaction-rate equation and certifies stability
+of its equilibrium; the second asks a purely structural (topology-only)
+question:
+
+```python
+from cme_toolkit import (
+    ReactionNetwork, steady_states, lyapunov_stability,
+    crn_structure, check_acr,
+)
+
+# Deterministic analysis (RRE / mean-field -- independent of the CME).
+# Reversible dimerisation 2X <-> Y with linear turnover of X.
+net = ReactionNetwork(species=["X", "Y"])
+net.add_mass_action(reactants={"X": 2}, products={"Y": 1}, rate=0.01)
+net.add_mass_action(reactants={"Y": 1}, products={"X": 2}, rate=0.5)
+net.add_mass_action(products={"X": 1}, rate=10.0)
+net.add_mass_action(reactants={"X": 1}, rate=1.0)
+
+x_eq = steady_states(net, n_random=30, seed=0)[0].x
+stab = lyapunov_stability(net, x_eq)
+print(f"RRE equilibrium X,Y = {x_eq.round(3)}; stable = {stab.stable}")
+
+# Structural CRN theory (topology only -- no rates, no CME).
+# Canonical Shinar-Feinberg ACR network: A + B -> 2B, B -> A.
+acr_net = ReactionNetwork(species=["A", "B"])
+acr_net.add_mass_action(reactants={"A": 1, "B": 1}, products={"B": 2}, rate=1.0)
+acr_net.add_mass_action(reactants={"B": 1}, products={"A": 1}, rate=1.0)
+
+s = crn_structure(acr_net)
+print(f"complexes n = {s.n}, linkage classes ell = {s.ell}, "
+      f"deficiency delta = {s.deficiency}")
+
+acr = check_acr(acr_net)
+print(f"ACR species = {acr.acr_species} (via {acr.method})")
+```
+
+This prints a stable RRE equilibrium at `X, Y = [10. 2.]`, a deficiency-one
+structure, and ACR in species `A`.
+
 ## Defining a network
 
 ```python
@@ -252,16 +323,20 @@ the tensor operator.
 
 ## State spaces
 
-Two truncation shapes are available:
+Two truncation shapes are available for the CME solvers:
 
 * `RectangularStateSpace((n_1, ..., n_d))`: the hyperrectangle
-  `{0, ..., n_1 - 1} x ... x {0, ..., n_d - 1}`. Required for the
-  tensor operator.
+  `{0, ..., n_1 - 1} x ... x {0, ..., n_d - 1}`. Required for the tensor
+  operator.
 * `TrapezoidalStateSpace(dim, sum_low, sum_high)`: the set
   `{x : sum_low <= sum(x) <= sum_high}`. Useful when a conservation law
   bounds the total molecule count.
 
-## Solvers
+## CME solvers
+
+These three solvers integrate or stationary-solve the CME; they are the
+stochastic/CME pillar and do not cover the deterministic or structural
+tools above.
 
 ### `solve_fsp(network, initial_state, t_final, ...)`
 
@@ -313,24 +388,23 @@ The subclasses are:
 * `DependencyError` -- a required optional dependency is missing
   (`SBMLNotInstalled` and `BackendUnavailable` are subclasses of this).
 
-The hierarchy is backward compatible: each exception is *also* the
-builtin type it used to be, so pre-existing `except` clauses keep
-working. `NetworkError` and `StateSpaceError` are also `ValueError`s,
+The hierarchy is backward compatible: each exception is *also* the builtin
+type it used to be, so pre-existing `except` clauses keep working.
+`NetworkError` and `StateSpaceError` are also `ValueError`s,
 `TruncationError` and `ConvergenceError` are also `RuntimeError`s, and
-`DependencyError` is also an `ImportError`. The truncation failure above
-can therefore be caught as `TruncationError`, as `CMEToolkitError`, or as
+`DependencyError` is also an `ImportError`. The truncation failure above can
+therefore be caught as `TruncationError`, as `CMEToolkitError`, or as
 `RuntimeError`.
 
 ## Design notes
 
-The nine public analysis entry points were renamed from `test_*` to
-`check_*` (`check_ergodicity`, `check_acr`, `check_rpa`,
-`check_shinar_feinberg_acr`, `check_sign_ergodicity`, and so on): they are
-analysis routines, not tests, and the `test_` prefix caused `pytest` to
-collect them as test functions in any project that imported them. The
-former `test_*` names remain available as deprecated aliases that emit a
-`DeprecationWarning` and will be removed in a future release; new code
-should use the `check_*` names.
+The public analysis entry points were renamed from `test_*` to `check_*`
+(`check_ergodicity`, `check_acr`, `check_rpa`, `check_shinar_feinberg_acr`,
+`check_sign_ergodicity`, and so on): they are analysis routines, not tests,
+and the `test_` prefix caused `pytest` to collect them as test functions in
+any project that imported them. The former `test_*` names remain available
+as deprecated aliases that emit a `DeprecationWarning` and will be removed
+in a future release; new code should use the `check_*` names.
 
 ## Repository layout
 
@@ -346,21 +420,21 @@ cme_toolkit/
     ssa.py            stochastic simulation algorithms
     moments.py        moment-closure solvers
     phasetype.py      phase-type delays and Briat-Khammash augmentation
-    irreducibility.py irreducible state-space analysis (Gupta-Khammash)
-    foster_lyapunov.py  ergodicity tests (Gupta-Briat-Khammash et al.)
-    deterministic.py  RRE simulation, steady states, stability
-    rlf.py            Robust Lyapunov Functions (Al-Radhawi et al.)
-    bdc.py            BDC decomposition, structural stability, dual networks
-    visualization.py  3D waterfall + joint heatmap with marginals
-    sbml.py           SBML Level 3 import / export (libsbml)
-    crn_structure.py  Complexes, linkage classes, deficiency (Feinberg)
+    deterministic.py  RRE simulation, steady states, stability (non-CME)
+    crn_structure.py  complexes, linkage classes, deficiency (Feinberg)
+    crn_properties.py structural / algebraic predicates and report
     acr.py            Absolute Concentration Robustness (Shinar-Feinberg,
                       Cappelletti-Gupta-Khammash integrator)
     rpa.py            maximal Robust Perfect Adaptation (Gupta-Khammash)
     adaptation.py     analyze_adaptation cascade
     araujo_liotta.py  Grobner-basis RPA polynomial extraction (any deficiency)
-    buffering.py      Hirono topological buffering structures + Hong-Moon-Hirono-Kim flux RPA + minimal form
-    crn_properties.py Structural / algebraic predicates and report
+    buffering.py      Hirono topological buffering + Hong-Moon-Hirono-Kim flux RPA
+    foster_lyapunov.py  ergodicity tests (Gupta-Briat-Khammash et al.)
+    rlf.py            Robust Lyapunov Functions (Al-Radhawi et al.)
+    bdc.py            BDC decomposition, structural stability, dual networks
+    irreducibility.py irreducible state-space analysis (Gupta-Khammash)
+    visualization.py  3D waterfall + joint heatmap with marginals
+    sbml.py           SBML Level 3 import / export (libsbml)
     exceptions.py     catchable CMEToolkitError exception hierarchy
     _convex.py        LP / SDP / copositive backend abstraction
   docs/
@@ -376,12 +450,13 @@ cme_toolkit/
     test_visualization.py  FSP timeseries + plotting helpers
     test_sbml.py      SBML import / export (skipped without libsbml)
     test_adaptation.py  CRN structure, ACR, maxRPA
-    test_crn_properties.py  WR / reversibility / complex+detailed balance / endotactic
+    test_crn_properties.py  WR / reversibility / balance / endotactic
     test_araujo_liotta.py  Grobner-basis RPA polynomial extraction
     test_buffering.py  Hirono buffering and Hong-Moon-Hirono-Kim flux RPA
     test_rlf_lp.py    LP-based RLF construction (LEARN Method #3)
     test_ergodicity_hierarchy.py  LP / nq / SDP / copositive certificates
     test_robust_structural.py  Briat-Khammash robustness, BDC, dual networks
+    test_exceptions.py  the CMEToolkitError hierarchy
   .github/workflows/  CI configuration
 ```
 
@@ -439,37 +514,40 @@ The structural and stability analysis tools implement:
 7. Al-Radhawi, M. A., Angeli, D. and Sontag, E. D.,
    *A computational framework for a Lyapunov-enabled analysis of biochemical reaction networks*,
    PLoS Comput. Biol. **16**, e1007681 (2020).
-8. Shinar, G. and Feinberg, M.,
+8. Blanchini, F. and Giordano, G.,
+   *Piecewise-linear Lyapunov functions for structural stability of biochemical networks*,
+   Automatica **50**, 2482-2493 (2014).
+9. Shinar, G. and Feinberg, M.,
    *Structural sources of robustness in biochemical reaction networks*,
    Science **327**, 1389-1391 (2010).
-9. Cappelletti, D., Gupta, A. and Khammash, M.,
-   *A hidden integral structure endows absolute concentration robust systems with resilience to dynamical concentration disturbances*,
-   J. R. Soc. Interface **17**, 20200437 (2020).
-10. Gupta, A. and Khammash, M.,
+10. Cappelletti, D., Gupta, A. and Khammash, M.,
+    *A hidden integral structure endows absolute concentration robust systems with resilience to dynamical concentration disturbances*,
+    J. R. Soc. Interface **17**, 20200437 (2020).
+11. Gupta, A. and Khammash, M.,
     *Universal structural requirements for maximal robust perfect adaptation in biomolecular networks*,
     PNAS **119**, e2207802119 (2022).
-11. Feinberg, M.,
+12. Feinberg, M.,
     *Foundations of Chemical Reaction Network Theory*,
     Springer (2019).
-12. Horn, F.,
+13. Horn, F.,
     *Necessary and sufficient conditions for complex balancing in chemical kinetics*,
     Arch. Rational Mech. Anal. **49**, 172-186 (1972).
-13. Horn, F. and Jackson, R.,
+14. Horn, F. and Jackson, R.,
     *General mass action kinetics*,
     Arch. Rational Mech. Anal. **47**, 81-116 (1972).
-14. Gopalkrishnan, M., Miller, E. and Shiu, A.,
+15. Gopalkrishnan, M., Miller, E. and Shiu, A.,
     *A geometric approach to the global attractor conjecture*,
     SIAM J. Appl. Dyn. Syst. **13**, 758-797 (2014).
-15. Araujo, R. P. and Liotta, L. A.,
+16. Araujo, R. P. and Liotta, L. A.,
     *Universal structures for adaptation in biochemical reaction networks*,
     Nat. Commun. **14**, 2251 (2023).
-16. Briat, C., Gupta, A. and Khammash, M.,
+17. Briat, C., Gupta, A. and Khammash, M.,
     *Antithetic integral feedback ensures robust perfect adaptation in noisy biomolecular networks*,
     Cell Systems **2**, 15-26 (2016).
-17. Hirono, Y., Gupta, A. and Khammash, M.,
+18. Hirono, Y., Gupta, A. and Khammash, M.,
     *Rethinking Robust Adaptation: Characterization of Structural Mechanisms for Biochemical Network Robustness through Topological Invariants*,
     PRX Life **3**, 013017 (2025).
-18. Hong, H., Moon, S., Hirono, Y. and Kim, J. K.,
+19. Hong, H., Moon, S., Hirono, Y. and Kim, J. K.,
     *Topological criterion for robust perfect adaptation of reaction fluxes in biological networks*,
     iScience **28**, 112394 (2025).
 

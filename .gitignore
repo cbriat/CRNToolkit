@@ -93,3 +93,6 @@ examples/*.png
 
 # Knowledge-graph output (large, regenerable)
 graphify-out/
+
+# Local Claude Code configuration (may contain personal paths; not for publication)
+.claude/

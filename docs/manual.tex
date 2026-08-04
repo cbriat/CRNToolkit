@@ -12,8 +12,12 @@
 \usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
 \usepackage{cleveref}
 \usepackage{booktabs}
+\usepackage{longtable}
 \usepackage[numbers,square]{natbib}
 \usepackage{titlesec}
+\usepackage[ruled,vlined]{algorithm2e}
+\crefname{algocf}{Algorithm}{Algorithms}
+\Crefname{algocf}{Algorithm}{Algorithms}
 
 % ----------------------------------------------------------------------
 % Code listings: Python style.
@@ -67,16 +71,23 @@
 \newcommand{\diag}{\operatorname{diag}}
 \DeclareMathOperator{\stoich}{stoich}
 \DeclareMathOperator{\tr}{tr}
+\DeclareMathOperator{\rank}{rank}
+\DeclareMathOperator{\Real}{Re}
+\DeclareMathOperator{\Ima}{Im}
+\DeclareMathOperator{\spann}{span}
+\newcommand{\Sm}{\mat{S}}          % stoichiometry matrix
+\newcommand{\code}[1]{\texttt{#1}}
 
 % Section formatting.
 \titleformat{\section}{\Large\bfseries}{\thesection}{1em}{}
 \titleformat{\subsection}{\large\bfseries}{\thesubsection}{1em}{}
 
-\title{\texttt{cme\_toolkit}\\
-\large A Python toolkit for the Chemical Master Equation\\
-via Finite State Projection and tensor-structured operators}
-\author{User Manual}
-\date{Version 0.2.0}
+\title{\texttt{cme\_toolkit}: A Python Toolkit for the Analysis and
+Simulation of Stochastic and Deterministic Reaction Networks}
+\author{Corentin Briat\thanks{Correspondence:
+\texttt{corentin.briat@protonmail.com}. This document is the reference
+manual for the \texttt{cme\_toolkit} package.}}
+\date{Version 0.10.0 \quad August 2026}
 
 \begin{document}
 
@@ -85,31 +96,50 @@ via Finite State Projection and tensor-structured operators}
 \begin{abstract}
 \noindent
 \texttt{cme\_toolkit} is a Python package for the analysis and
-simulation of the Chemical Master Equation (CME) of a stochastic
-reaction network. For direct numerical solution it implements the
+simulation of chemical reaction networks. Despite its historical name,
+its scope is not limited to the Chemical Master Equation (CME): it
+gathers, behind a single \texttt{ReactionNetwork} object, several
+largely independent regimes for the quantitative study of reaction
+systems.
+\emph{(i)~Stochastic / CME analysis:} direct solution of the CME by the
 transient Finite State Projection of \citet{munsky2006fsp}, the
 stationary FSP of \citet{gupta2017sfsp}, and a tensor-structured
-Kronecker-sum operator in the spirit of \citet{kazeev2014qtt}. For
-sample-path simulation it provides Gillespie's direct method
-\citep{gillespie1977ssa}, the first-reaction method, the
-next-reaction method of \citet{gibson2000nrm}, the modified
-next-reaction method of \citet{anderson2007mnrm} for time-varying
-propensities, explicit tau-leaping with the
-Cao-Gillespie-Petzold step selector \citep{cao2006tauleap}, and the
-delay SSA of \citet{bratsun2005delay,cai2007delay}. For moment-based
-analysis it derives the truncated raw-moment ODE system symbolically
-with \texttt{sympy} and closes it under five different closure
-assumptions (mean-field, normal, lognormal, Poisson,
-derivative-matching). Finally, it provides a \texttt{PhaseType}
-class for moment-matching and EM fitting of phase-type
-distributions, together with the Briat-Khammash
-\citep{briat2018delay} construction that converts any
-PH-distributed delay into an exact, finite-dimensional unimolecular
-augmentation of the original network. The manual describes the
-mathematical background and the API, with worked examples covering
-linear birth-death, two-stage gene expression, Hill-regulated toggle
-switches, an enzymatic futile cycle, SSA variants, moment-closure
-comparison, and PH approximation.
+Kronecker-sum operator in the spirit of \citet{kazeev2014qtt}.
+\emph{(ii)~Stochastic simulation:} Gillespie's direct
+\citep{gillespie1977ssa}, first-reaction and next-reaction
+\citep{gibson2000nrm} methods, the modified next-reaction method of
+\citet{anderson2007mnrm} for time-varying propensities, explicit
+tau-leaping with the Cao--Gillespie--Petzold step selector
+\citep{cao2006tauleap}, and the delay SSA
+\citep{bratsun2005delay,cai2007delay}.
+\emph{(iii)~Moment and phase-type approximation:} symbolically derived
+raw-moment ODEs with five closures, and the Briat--Khammash
+\citep{briat2018delay} exact augmentation that replaces a phase-type
+delay by a finite unimolecular sub-network.
+\emph{(iv)~Deterministic analysis:} the reaction-rate equation (RRE)
+$\dot{\vect{x}} = \Sm\,\vect{r}(\vect{x})$ --- the mean-field / ODE
+description, which is independent of the CME --- with multistart Newton
+steady states, Jacobian and quadratic-Lyapunov stability, illustrated on
+Schl\"ogl bistability.
+\emph{(v)~Structural CRN theory:} deficiency theory
+\citep{feinberg2019foundations}, complex and detailed balance,
+endotactic tests \citep{gopalkrishnan2014geometric}, absolute
+concentration robustness \citep{shinar2010structural}, robust perfect
+adaptation \citep{gupta2022universal,araujo2023universal}, and
+topological buffering \citep{hirono2025rethinking,hong2025topological}.
+\emph{(vi)~Stability and ergodicity certificates:} Foster--Lyapunov
+ergodicity \citep{gupta2014scalable} and its uncertainty-aware variants
+\citep{briat2021ergodicity}, irreducibility \citep{gupta2015scalable},
+Robust Lyapunov Functions \citep{alradhawi2020computational}, and the
+BDC structural-stability framework of Blanchini and Giordano
+\citep{blanchini2017polyhedral,blanchini2022dual}.
+Throughout, the analysis functions return \emph{three-valued} verdicts
+(\texttt{True}\,/\,\texttt{False}\,/\,\texttt{None}): a certificate is
+sufficient, not necessary, so ``no certificate found'' is reported as
+\texttt{None} (inconclusive), never as \texttt{False}. This manual gives
+the mathematical background, precise statements of the implemented
+methods with references and pseudocode, and worked examples for each
+regime.
 \end{abstract}
 
 \tableofcontents
@@ -118,46 +148,133 @@ comparison, and PH approximation.
 \section{Introduction}
 \label{sec:intro}
 
-Stochastic reaction networks model chemical and biological systems in
-which the number of molecules of each species is small enough that
-discreteness and intrinsic noise cannot be ignored. The state of such a
-system is a vector of nonnegative integer copy numbers
-$\vect{x} \in \N_0^d$, and the time evolution of the probability
-distribution $p(\vect{x},t)$ is governed by the Chemical Master
-Equation \citep{mcquarrie1967stochastic}.
+A chemical reaction network (CRN) is a finite set of species together
+with a finite set of reactions that convert them. Depending on the copy
+numbers involved and on the question asked, the same network admits
+several complementary mathematical descriptions. When molecule counts
+are small, discreteness and intrinsic noise dominate: the state is a
+vector of nonnegative integer copy numbers $\vect{x}\in\N_0^d$ and its
+probability distribution $p(\vect{x},t)$ obeys the Chemical Master
+Equation \citep{mcquarrie1967stochastic}. When copy numbers are large,
+the mean-field limit is a system of ordinary differential equations, the
+reaction-rate equation (RRE), whose analysis is entirely deterministic
+and, as emphasised below, \emph{logically independent} of the CME.
+Orthogonally to both, a large body of \emph{structural} theory decides
+qualitative properties --- multistationarity, robustness, adaptation,
+ergodicity --- from the network topology and stoichiometry alone, often
+without committing to specific kinetics.
 
-Three main families of methods exist for solving the CME numerically:
-exact stochastic simulation \citep{gillespie1977ssa,gibson2000nrm},
-approximate moment-closure or hybrid schemes
-\citep{singh2007derivative,engblom2006moments}, and direct truncation
-methods \citep{munsky2006fsp,gupta2017sfsp,kazeev2014qtt}. The
-present package implements all three: the FSP-style truncations
-(\cref{sec:fsp,sec:sfsp,sec:tensor}) for direct numerical solution,
-the SSA family (\cref{sec:ssa}) for sample-path simulation, and the
-moment closures (\cref{sec:moments}) for analytical approximations.
-Two extensions allow these tools to be applied to a wider class of
-problems: the modified next-reaction method handles time-varying
-propensities, and the Briat-Khammash construction
-(\cref{sec:phasetype}) converts PH-distributed delays into an exact
-finite-dimensional reaction-network augmentation.
+\texttt{cme\_toolkit} is a general reaction-network analysis toolkit
+covering all of these regimes behind a single \code{ReactionNetwork}
+object. Its name is historical: the package began as a CME solver and
+kept the name as it grew. The functionality now falls into six groups.
 
-\paragraph{Scope of this manual.} \Cref{sec:cme} introduces the CME and
-fixes notation. \Cref{sec:fsp} covers the transient FSP algorithm.
-\Cref{sec:sfsp} covers the stationary FSP algorithm.
-\Cref{sec:tensor} describes the tensor-structured representation.
-\Cref{sec:ssa} covers the six SSA variants. \Cref{sec:moments}
-covers moment closure. \Cref{sec:phasetype} covers PH distributions
-and the Briat-Khammash construction. \Cref{sec:api} is the API
-reference. \Cref{sec:examples} walks through worked examples.
-\Cref{sec:impl} gathers implementation notes that are useful when
-extending or debugging the package.
+\begin{enumerate}
+\item \textbf{Stochastic / CME analysis} (\cref{sec:cme,sec:fsp,%
+sec:sfsp,sec:tensor}): direct solution of the CME by transient and
+stationary Finite State Projection and a tensor-structured operator.
+\item \textbf{Stochastic simulation} (\cref{sec:ssa}): the SSA family,
+including time-varying propensities and delays.
+\item \textbf{Moment closure and phase-type delays}
+(\cref{sec:moments,sec:phasetype}): symbolic moment ODEs with five
+closures, and the Briat--Khammash exact delay augmentation.
+\item \textbf{Deterministic analysis} (\cref{sec:deterministic}): the
+RRE, its steady states, Jacobian, and quadratic-Lyapunov stability.
+\item \textbf{Structural CRN theory}
+(\cref{sec:adaptation,sec:crn-properties,sec:araujo-liotta,%
+sec:buffering}): deficiency, complex/detailed balance, endotactic
+networks, ACR, RPA, and topological buffering.
+\item \textbf{Stability and ergodicity certificates}
+(\cref{sec:irreducibility,sec:ergodicity,sec:rlf,sec:bdc}): Foster--%
+Lyapunov ergodicity, irreducibility, Robust Lyapunov Functions, and the
+BDC structural-stability framework.
+\end{enumerate}
+
+\paragraph{Two descriptions, one object.} It is worth stating plainly
+that the deterministic RRE of \cref{sec:deterministic} is \emph{not} a
+by-product of the CME and is not obtained by truncating it. The two are
+distinct models of the same network: the CME is an exact
+(infinite-dimensional) linear equation for the probability distribution
+of the discrete Markov jump process, whereas the RRE is a
+finite-dimensional nonlinear ODE for concentrations that arises as the
+thermodynamic-limit law of large numbers. They also use \emph{different}
+rate laws --- the stochastic mass-action propensity uses falling
+factorials \eqref{eq:mass-action}, the deterministic rate law uses plain
+powers \eqref{eq:rre-massaction} --- and agree only for reactions of
+order at most one. The package deliberately builds both from the same
+\code{ReactionNetwork} so that a model can be interrogated in whichever
+regime is appropriate.
+
+\paragraph{Certificate semantics.} Almost every analysis routine
+described in \cref{sec:adaptation} onward searches for a
+\emph{sufficient} certificate of some property (ergodicity, ACR, RPA,
+structural stability, \ldots). Such a search has three possible
+outcomes, and the toolkit returns all three faithfully: \texttt{True}
+(a certificate was found, so the property holds), \texttt{False} (the
+property was actively \emph{refuted}, e.g.\ a counterexample or a
+violated necessary condition), and \texttt{None} (no certificate was
+found and none was refuted, so the result is \emph{inconclusive}).
+Crucially, \texttt{None} must not be read as \texttt{False}: absence of a
+certificate is not disproof. \Cref{sec:notation} makes this convention
+precise; it colours the description of every predicate in this manual.
 
 \paragraph{Installation.} From a checkout of the repository,
 \begin{lstlisting}
 pip install -e .
 \end{lstlisting}
-installs the package together with its only runtime dependencies, NumPy
-and SciPy. The test suite is run with \verb|python3 tests/test_all.py|.
+installs the package together with its core runtime dependencies (NumPy,
+SciPy, and SymPy). Optional features pull in extra packages: SBML
+exchange needs \code{python-libsbml} (\code{cme\_toolkit[sbml]}),
+reaction-graph plots need \code{networkx} and \code{matplotlib}, and the
+semidefinite ergodicity backends use \code{cvxpy} when available. The
+analysis entry points are named \code{check\_ergodicity},
+\code{check\_acr}, \code{check\_rpa}, \code{check\_shinar\_feinberg\_acr},
+and so on; the older \code{test\_*} spellings persist only as deprecated
+aliases and should not be used in new code.
+
+% ======================================================================
+\section{Notation and Conventions}
+\label{sec:notation}
+
+We fix notation used throughout the manual. A reaction network has $d$
+species $S_1,\dots,S_d$ and $R$ reactions. Reaction $r$ has reactant and
+product complexes with multiplicities $\vect{\nu}_r^-,\vect{\nu}_r^+\in
+\N_0^d$ and net stoichiometry $\vect{\nu}_r=\vect{\nu}_r^+-\vect{\nu}_r^-
+\in\Z^d$. The \emph{stoichiometry matrix}
+$\Sm=[\vect{\nu}_1,\dots,\vect{\nu}_R]\in\Z^{d\times R}$ collects the net
+vectors as columns; its column span $\spann\Sm\subseteq\R^d$ is the
+\emph{stoichiometric subspace} and $\rank\Sm=:s$. The \emph{reactant
+matrix} $\mat{\nu}_{\mathrm{in}}\in\N_0^{d\times R}$ has columns
+$\vect{\nu}_r^-$. Vectors of the state are $\vect{x}$; in the stochastic
+regime $\vect{x}\in\N_0^d$ is a copy-number vector, in the deterministic
+regime $\vect{x}\in\R_{\ge0}^d$ is a concentration vector.
+$\vect{e}_i$ is the $i$-th standard basis vector, $\mat{I}$ the identity,
+and $\vect{1}$ the all-ones vector. Inequalities between vectors are
+componentwise. For a square matrix, \emph{Hurwitz} means every
+eigenvalue has strictly negative real part; $\mat{P}\succ0$
+($\mat{P}\succeq0$) denotes (semi)positive definiteness. The left null
+space $\{\vect{\ell}:\vect{\ell}^\top\Sm=\vect{0}\}$ carries the
+\emph{conservation laws} $\vect{\ell}^\top\vect{x}=\mathrm{const}$; a
+level set $\{\vect{x}\ge0:\mat{\Gamma}^\top\vect{x}=\vect{c}\}$ is a
+\emph{stoichiometric compatibility class}.
+
+\begin{definition}[Three-valued certificate]
+\label{def:threevalued}
+A \emph{certificate} for a property $\mathcal{P}$ is a sufficient
+condition: exhibiting it proves $\mathcal{P}$. A search routine for
+$\mathcal{P}$ returns \texttt{True} if a certificate is found;
+\texttt{False} if $\mathcal{P}$ is \emph{refuted} (a counterexample is
+exhibited or a \emph{necessary} condition for $\mathcal{P}$ is violated);
+and \texttt{None} if neither happens, i.e.\ the search is
+\emph{inconclusive}. In particular \texttt{None} does not imply
+$\lnot\mathcal{P}$.
+\end{definition}
+
+Every ergodicity, ACR, RPA, and structural-stability routine in this
+manual obeys \cref{def:threevalued}. Where a routine can only ever
+refute (never confirm) a property --- as with the BDC screen of
+\cref{sec:bdc} --- this is stated explicitly, and \texttt{True} is never
+returned.
 
 % ======================================================================
 \section{The Chemical Master Equation}
@@ -859,9 +976,6 @@ simulators on an Erlang-delayed reaction and verifying that the
 empirical CDFs of the completion time agree with each other and with
 the analytical PH CDF~\eqref{eq:phasetype-formulas} to within Monte
 Carlo error.
-
-% ======================================================================
-\label{sec:impl}
 
 % ======================================================================
 \section{Visualization}
@@ -1604,40 +1718,245 @@ ergodicity of the characteristic sign pattern
 \section{Deterministic Analysis}
 \label{sec:deterministic}
 
-For large copy numbers the network is described by the deterministic
-reaction-rate equation $d\vect{x}/dt = \mat{S}\,\vect{r}(\vect{x})$ with
-continuous mass-action rates $r_k(\vect{x}) = c_k \prod_i
-x_i^{\nu^-_{ik}}$ (plain powers, in contrast to the stochastic falling
-factorials). The module \texttt{cme\_toolkit.deterministic} integrates
-this ODE (\verb|simulate_deterministic|), locates equilibria by damped,
-stoichiometry-projected Newton iteration from multiple starts
-(\verb|steady_states|), and classifies each equilibrium by the Jacobian
-spectrum restricted to the stoichiometric subspace
-(\verb|local_stability|). A quadratic Lyapunov certificate is obtained by
-solving the continuous Lyapunov equation $\mat{J}_r^\top \mat{P} +
-\mat{P}\mat{J}_r = -\mat{I}$ and testing $\mat{P} \succ 0$
-(\verb|lyapunov_stability|). The Schl\"ogl model recovers the textbook
-bistable signature: two stable steady states separated by an unstable
-one.
+The remaining sections leave the CME behind. When copy numbers are large,
+the natural description of a reaction network is not a probability
+distribution over discrete states but a concentration vector
+$\vect{x}(t)\in\R_{\ge0}^d$ evolving by an ordinary differential
+equation. This mean-field description is \emph{independent} of the CME:
+it is a separate model of the same network, obtained as the
+thermodynamic-limit law of large numbers rather than by truncating
+\eqref{eq:cme}. The module \texttt{cme\_toolkit.deterministic}
+implements its simulation and local stability analysis on the same
+\code{ReactionNetwork} object used everywhere else.
+
+\subsection{The reaction-rate equation}
+
+\begin{definition}[Reaction-rate equation]
+The \emph{reaction-rate equation} (RRE) of a mass-action network is
+\begin{equation}
+  \frac{d\vect{x}}{dt} = \Sm\,\vect{r}(\vect{x}),
+  \qquad
+  r_k(\vect{x}) = c_k \prod_{i=1}^{d} x_i^{\nu^-_{ik}},
+  \label{eq:rre-massaction}
+\end{equation}
+where $\Sm$ is the stoichiometry matrix, $c_k>0$ is the rate constant of
+reaction $k$, and $\vect{\nu}^-_{\cdot k}$ its reactant multiplicities.
+\end{definition}
+
+The rate law \eqref{eq:rre-massaction} uses \emph{plain powers}
+$x_i^{\nu^-_{ik}}$, in deliberate contrast with the stochastic
+mass-action propensity \eqref{eq:mass-action}, which uses the falling
+factorial $\binom{x_i}{\nu^-_{ik}}\nu^-_{ik}!=x_i(x_i-1)\cdots
+(x_i-\nu^-_{ik}+1)$. The two coincide only for $\nu^-_{ik}\le1$; for a
+bimolecular reactant they differ by the term $x_i(x_i-1)$ versus
+$x_i^2$, a discrepancy that vanishes in the large-copy-number limit but
+matters at small counts. Integration uses \code{simulate\_deterministic},
+a thin wrapper over \code{scipy.integrate.solve\_ivp} (default
+\code{LSODA}) that clamps negative excursions to zero before evaluating
+\eqref{eq:rre-massaction}.
+
+\paragraph{Conservation laws and the stoichiometric subspace.} Because
+$d\vect{x}/dt\in\spann\Sm$ at all times, the flow is confined to the
+affine \emph{stoichiometric compatibility class}
+$\{\vect{x}_0+\spann\Sm\}\cap\R_{\ge0}^d$ through the initial condition.
+Equivalently, every $\vect{\ell}$ in the left null space of $\Sm$ gives a
+conserved quantity $\vect{\ell}^\top\vect{x}(t)\equiv
+\vect{\ell}^\top\vect{x}_0$. The package computes an orthonormal basis of
+$\spann\Sm$ from the singular value decomposition of $\Sm$ (not an
+unpivoted QR, which would return $\spann$ of the leading columns and be
+wrong when reactions share stoichiometry), and a basis of the
+conservation laws from the null space of $\Sm^\top$.
+
+\subsection{Steady states by multistart Newton}
+
+A steady state (equilibrium) solves $\Sm\,\vect{r}(\vect{x})=\vect{0}$
+with $\vect{x}\ge0$. \code{steady\_states} finds them by damped Newton
+iteration from many starting points, with two features that are
+essential for CRNs and easy to get wrong.
+
+\begin{enumerate}
+\item \textbf{Stoichiometric projection.} Each Newton step is
+constrained to lie in $\spann\Sm$: solving $\mat{J}(\Sm_\perp\vect{y})=
+-\vect{f}$ for coefficients $\vect{y}$ over a basis of $\spann\Sm$ keeps
+every iterate inside the compatibility class of its start. Without this,
+the unprojected minimum-norm step can walk into a \emph{different}
+compatibility class and return an equilibrium unreachable by the
+dynamics from that start.
+\item \textbf{Backtracking, not clamping.} Non-negativity is enforced by
+Armijo backtracking on the step length with sufficient-decrease
+condition on $\|\Sm\,\vect{r}(\vect{x})\|$; copy numbers are never
+clamped mid-step, since clamping also destroys conservation and biases
+the search toward boundary equilibria.
+\end{enumerate}
+
+Each returned \code{SteadyState} records the conserved values
+$\mat{\Gamma}^\top\vect{x}$ alongside those of its starting point, so a
+compatibility-class mismatch is visible through the reported
+\code{conservation\_drift}. \Cref{alg:steady} summarises the procedure.
+
+\begin{algorithm}[ht]
+\caption{Multistart projected Newton for RRE steady states.}
+\label{alg:steady}
+\DontPrintSemicolon
+\KwIn{network; starts $\{\vect{x}_0^{(m)}\}$; tolerance $\epsilon$}
+\KwOut{deduplicated equilibria with stability verdicts}
+Compute an orthonormal basis $\mat{B}$ of $\spann\Sm$ and a basis
+$\mat{\Gamma}$ of $\{\vect{\ell}:\vect{\ell}^\top\Sm=0\}$\;
+\ForEach{start $\vect{x}\leftarrow\max(\vect{x}_0^{(m)},0)$}{
+  \While{$\|\Sm\,\vect{r}(\vect{x})\|>\epsilon$ and iteration budget left}{
+    Assemble $\mat{J}=\mat{J}(\vect{x})$ and $\vect{f}=\Sm\,\vect{r}(\vect{x})$\;
+    Solve $(\mat{J}\mat{B})\,\vect{y}=-\vect{f}$ in least squares;
+    step $\leftarrow\mat{B}\vect{y}$\;
+    $\alpha\leftarrow1$; \While{$\vect{x}+\alpha\,\text{step}\not\ge0$ or
+      no Armijo decrease}{$\alpha\leftarrow\alpha/2$}\;
+    $\vect{x}\leftarrow\vect{x}+\alpha\,\text{step}$\;
+  }
+  \If{converged and $\vect{x}$ is new}{record $\vect{x}$,
+    $\mat{\Gamma}^\top\vect{x}$, and its stability class}
+}
+\end{algorithm}
+
+\subsection{Local stability: Jacobian and Lyapunov certificates}
+
+The Jacobian of \eqref{eq:rre-massaction} is assembled in closed form,
+$\mat{J}(\vect{x})=\Sm\,\partial\vect{r}/\partial\vect{x}$ with
+$\partial r_k/\partial x_j = \nu^-_{jk}\,c_k\,x_j^{\nu^-_{jk}-1}
+\prod_{i\ne j}x_i^{\nu^-_{ik}}$ (\code{jacobian}). Because the flow is
+confined to $\spann\Sm$, the directions normal to $\spann\Sm$
+contribute structurally zero eigenvalues (one per conservation law) that
+carry no stability information; the analysis therefore uses the
+\emph{reduced Jacobian}
+\begin{equation}
+  \mat{J}_r = \mat{B}^\top \mat{J}(\vect{x}^\ast)\,\mat{B}
+  \in\R^{s\times s},
+  \label{eq:reduced-jacobian}
+\end{equation}
+where the columns of $\mat{B}$ are an orthonormal basis of $\spann\Sm$.
+
+\begin{definition}[Linearised stability in the compatibility class]
+An equilibrium $\vect{x}^\ast$ is \emph{locally asymptotically stable
+within its stoichiometric compatibility class} if the reduced Jacobian
+$\mat{J}_r$ of \eqref{eq:reduced-jacobian} is Hurwitz.
+\end{definition}
+
+\code{local\_stability} returns the three-valued verdict of
+\cref{def:threevalued}: \texttt{True} when
+$\max_i\Real\lambda_i(\mat{J}_r)$ is safely negative, \texttt{False} when
+it is safely positive, and \texttt{None} when an eigenvalue sits on the
+imaginary axis to within a relative tolerance (a marginal case the
+linearisation cannot decide). The decision threshold is scaled by
+$\|\mat{J}_r\|_2$ so it is meaningful for stiff or large-rate networks.
+
+A stronger, constructive certificate is available through the classical
+Lyapunov equation.
+
+\begin{theorem}[Quadratic Lyapunov certificate]
+\label{thm:lyap}
+If $\mat{J}_r$ is Hurwitz, then for any $\mat{Q}\succ0$ the continuous
+Lyapunov equation $\mat{J}_r^\top\mat{P}+\mat{P}\mat{J}_r=-\mat{Q}$ has a
+unique solution $\mat{P}$, and that solution is symmetric positive
+definite. Consequently $V(\vect{y})=\vect{y}^\top\mat{P}\vect{y}$
+(in reduced coordinates $\vect{y}=\mat{B}^\top(\vect{x}-\vect{x}^\ast)$)
+is a strict Lyapunov function, certifying local asymptotic stability.
+\end{theorem}
+
+\code{lyapunov\_stability} takes $\mat{Q}=\mat{I}$, solves the Lyapunov
+equation with \code{scipy.linalg.solve\_continuous\_lyapunov}, symmetrises
+the result, and returns \texttt{True} iff $\mat{P}\succ0$. By
+\cref{thm:lyap} this agrees with the eigenvalue test for a genuinely
+Hurwitz $\mat{J}_r$; it is offered as an independent, constructive check
+and as the entry point for the quadratic Lyapunov function itself.
+
+\subsection{Worked example: Schl\"ogl bistability}
+
+The Schl\"ogl model is the canonical one-species bistable network,
+\begin{equation}
+  2X \xrightleftharpoons[k_2]{k_1} 3X, \qquad
+  \emptyset \xrightleftharpoons[k_4]{k_3} X,
+  \label{eq:schlogl}
+\end{equation}
+whose RRE is the cubic $\dot x = -k_2 x^3 + k_1 x^2 - k_4 x + k_3$. For a
+suitable parameter window the cubic has three positive roots: two stable
+equilibria (low- and high-$X$) separated by an unstable one, the
+signature of deterministic bistability. Running \code{steady\_states}
+from a spread of starts recovers all three roots; \code{local\_stability}
+and \code{lyapunov\_stability} classify the outer two as stable (reduced
+Jacobian Hurwitz, $\mat{P}\succ0$) and the middle one as unstable
+(\texttt{False}). \Cref{fig:schlogl} shows the rate function and the
+resulting phase line.
+
+\begin{figure}[ht]
+\centering
+\IfFileExists{figures/schlogl.png}{%
+  \includegraphics[width=0.85\textwidth]{figures/schlogl.png}}{%
+  \fbox{\parbox{0.7\textwidth}{\centering\vspace{2em}[figure
+  \texttt{figures/schlogl.png} not built]\vspace{2em}}}}
+\caption{Deterministic Schl\"ogl model \eqref{eq:schlogl}. Left: the
+reaction-rate function $\dot x(x)$ crosses zero three times; filled
+circles mark the two stable equilibria, the open circle the unstable
+one, with the sign of $\dot x$ (arrows) confirming bistability. Right:
+trajectories of the RRE from several initial conditions converge to one
+of the two stable states, separated by the unstable threshold (dashed).
+Generated by \texttt{examples/deterministic\_stability.py}.}
+\label{fig:schlogl}
+\end{figure}
 
 % ======================================================================
 \section{Robust Lyapunov Functions}
 \label{sec:rlf}
 
-\citet{alradhawi2020computational} certify that a network is
-\emph{structurally attractive}, incapable of multistability,
-oscillation, or chaos for \emph{any} monotone kinetics, by constructing a
-Robust Lyapunov Function (RLF). In reaction-rate coordinates
-$\vect{r} = R(\vect{x})$ the dynamics obey $\dot{\vect{r}} =
-(\partial R/\partial \vect{x})\mat{\Gamma}\vect{r}$, and this matrix lies
-in the convex cone generated by the rank-one extremals
+The LEARN framework of \citet{alradhawi2020computational} certifies that
+a network is \emph{structurally attractive} by constructing a Robust
+Lyapunov Function (RLF). Like the BDC framework of \cref{sec:bdc} it is
+kinetics-independent, but where BDC only supplies a necessary condition
+(\cref{thm:bdc}), LEARN supplies a genuine \emph{sufficient} certificate.
+In reaction-rate coordinates $\vect{r} = R(\vect{x})$ the dynamics obey
+$\dot{\vect{r}} = (\partial R/\partial \vect{x})\mat{\Gamma}\vect{r}$, and
+this matrix lies in the convex cone generated by the rank-one extremals
 \begin{equation}
   \mat{Q}_\ell = \vect{e}_{j_\ell}\,\vect{\gamma}_{i_\ell}^\top
   \in \R^{\nu\times\nu}, \qquad (j_\ell, i_\ell) \in P,
+  \label{eq:rankone}
 \end{equation}
 one per reaction-reactant pair, where $\vect{\gamma}_i$ is the $i$-th row
-of $\mat{\Gamma}$ (\verb|rank_one_extremals|). A common Lyapunov function
-for the linear systems $\dot{\vect{r}} = \mat{Q}_\ell \vect{r}$ is an RLF.
+of $\mat{\Gamma}$ (\verb|rank_one_extremals|).
+
+\begin{definition}[Robust Lyapunov Function]
+\label{def:rlf}
+A function $V$ is a \emph{Robust Lyapunov Function} for the network if it
+is a common Lyapunov function for the entire family
+$\dot{\vect{r}}=\mat{Q}_\ell\vect{r}$ of rank-one extremal linear systems
+\eqref{eq:rankone}, i.e.\ $V$ decreases along every convex combination of
+the $\mat{Q}_\ell$. The toolkit uses the convex piecewise-linear ansatz
+$V(\vect{x}) = \max_k \langle \vect{c}_k, R(\vect{x})\rangle$.
+\end{definition}
+
+\begin{theorem}[Structural attractivity {\citep{alradhawi2020computational}}]
+\label{thm:rlf}
+If an RLF in the sense of \cref{def:rlf} exists, then for \emph{every}
+monotone kinetics the network is \emph{structurally attractive}: each
+stoichiometric compatibility class contains a unique positive
+equilibrium that is globally asymptotically stable relative to that
+class. In particular the network cannot exhibit multistability, sustained
+oscillation, or chaos for any admissible rate law.
+\end{theorem}
+
+\begin{remark}[What ``structurally attractive'' does and does not certify]
+The verdict is a statement about the network \emph{topology}, quantified
+over all monotone kinetics and all rate constants; it is far stronger
+than stability at one parameter point. But it is a \emph{sufficient}
+certificate only. In the sense of \cref{def:threevalued},
+\code{analyze\_rlf} returns \texttt{True} when an RLF is constructed
+(the property is proved), \texttt{False} only when a \emph{necessary}
+condition fails (e.g.\ the P-matrix pre-filter of
+\cref{sec:rlf-pmatrix}), and \texttt{None} when no RLF is found and none
+is refuted. A \texttt{None} verdict does \emph{not} mean the network is
+unstable or multistable; it means the piecewise-linear ansatz was
+insufficient. Structural attractivity also says nothing about the
+\emph{location} of the equilibrium or about transient behaviour, and it
+does not certify anything about the \emph{stochastic} model --- for that,
+use the Foster--Lyapunov ergodicity tests of \cref{sec:ergodicity}.
+\end{remark}
 
 The convex piecewise-linear ansatz $V(\vect{x}) = \max_k
 \langle \vect{c}_k, R(\vect{x})\rangle$ is built by the iterative
@@ -1725,51 +2044,142 @@ is at most $8$.
 \section{BDC Decomposition and Structural Stability}
 \label{sec:bdc}
 
-The structural Jacobian of a reaction network with monotone kinetics
-factors as $\mat{J}(\vect{x}) = \mat{B}\,\mat{D}(\vect{x})\,\mat{C}$,
-where $\mat{B} = \mat{\Gamma}$ is the stoichiometry matrix,
-$\mat{C} = \mat{\nu}_{in}^\top$ is the reactant matrix transposed, and
-$\mat{D}(\vect{x}) = \mathrm{diag}(d_l(\vect{x}))$ collects the positive
-partial-derivatives $d_l = \partial R_l / \partial x_{j(l)} > 0$
-\citep{blanchini2014piecewise,blanchini2017polyhedral}. The factorisation
-isolates the structural part ($\mat{B}, \mat{C}$) from the kinetic part
-($\mat{D}$), making the resulting stability tests
-\emph{kinetics-independent}: they hold for any monotone propensities,
-including mass-action, Michaelis-Menten, and Hill.
+The BDC framework of \citet{blanchini2014piecewise,%
+blanchini2017polyhedral} asks a purely \emph{structural} stability
+question: is the Jacobian of a network Hurwitz for \emph{every} admissible
+monotone kinetics? Its starting point is a factorisation of the Jacobian
+that separates the fixed structural data from the variable kinetic data.
 
-The module \texttt{cme\_toolkit.bdc} provides:
-\begin{itemize}
-  \item \verb|bdc_decomposition(network)| returns the matrices
-    $\mat{B}, \mat{C}$ and a \verb|jacobian(d)| evaluator.
-  \item \verb|structural_non_singularity(network)| runs the
-    Blanchini-Giordano (2017, Theorem 1) test: every principal minor
-    of $-\mat{B}\mat{D}\mat{C}$, expanded as a polynomial in
-    $\vect{d} > \vect{0}$, must have only non-negative coefficients.
-    The test is performed symbolically with \texttt{sympy} and is the
-    same condition as the LEARN P-matrix test exposed here under the
-    Blanchini terminology.
-  \item \verb|is_structurally_stable_bdc(network, sample_n_vertices=k)|
-    combines the symbolic non-singularity test with optional Monte
-    Carlo verification: $k$ random positive $\vect{d}$ vectors are
-    sampled and the eigenvalues of $\mat{B}\,\mathrm{diag}(\vect{d})\,\mat{C}$
-    are computed (zero eigenvalues from conservation laws are
-    excluded).
-\end{itemize}
+\subsection{The $\mat{B}\mat{D}\mat{C}$ factorisation}
 
-\subsection{Dual reaction networks}
+\begin{definition}[BDC decomposition]
+\label{def:bdc}
+Consider $\dot{\vect{x}}=\Sm\,R(\vect{x})$ with monotone kinetics, i.e.\
+each rate $R_l$ is nondecreasing in each of its reactants. Index the
+network by the set $P$ of \emph{(reaction, reactant)} pairs $(l,j)$ with
+$\nu^-_{jl}>0$, and let $\rho=|P|$. The Jacobian factors as
+\begin{equation}
+  \mat{J}(\vect{x}) = \mat{B}\,\mat{D}(\vect{x})\,\mat{C},
+  \label{eq:bdc}
+\end{equation}
+where $\mat{B}\in\R^{d\times\rho}$ has, in the column for pair $(l,j)$,
+the net stoichiometric vector $\vect{\nu}_l$ of reaction $l$;
+$\mat{C}\in\R^{\rho\times d}$ has, in the row for pair $(l,j)$, the unit
+row $\vect{e}_j^\top$; and
+$\mat{D}(\vect{x})=\diag(d_{lj}(\vect{x}))$ collects the nonnegative
+partial derivatives $d_{lj}=\partial R_l/\partial x_j\ge0$.
+\end{definition}
+
+The essential and easily-missed point is that there is \emph{one diagonal
+entry, one column of $\mat{B}$, and one row of $\mat{C}$ per
+$(l,j)$~pair}, not per reaction: a reaction with two reactants
+contributes two columns of $\mat{B}$ (both equal to $\vect{\nu}_l$) and
+two independent entries of $\mat{D}$, because under monotone kinetics its
+two partial derivatives vary independently. The factorisation isolates
+the structural part ($\mat{B},\mat{C}$, integer, fixed by the network)
+from the kinetic part ($\mat{D}\succ0$, arbitrary), which is what makes
+the resulting tests \emph{kinetics-independent} (they range over all
+$\mat{D}\succ0$ at once and so hold for mass-action, Michaelis--Menten,
+Hill, and any other monotone rate law). \code{bdc\_decomposition(network)}
+returns $\mat{B},\mat{C}$ and a \code{jacobian(d)} evaluator for
+$\mat{B}\,\diag(\vect{d})\,\mat{C}$.
+
+\subsection{Structural non-singularity: a necessary condition}
+
+\begin{definition}[Structural non-singularity / P-matrix property]
+\label{def:structns}
+The Jacobian \eqref{eq:bdc} is \emph{structurally non-singular} if
+$-\mat{B}\,\diag(\vect{d})\,\mat{C}$ is a P$_0$-matrix for all
+$\vect{d}>\vect{0}$, equivalently if every principal minor of
+$-\mat{B}\,\diag(\vect{d})\,\mat{C}$, expanded as a polynomial in
+$\vect{d}$, has only non-negative coefficients.
+\end{definition}
+
+\code{structural\_non\_singularity(network)} decides
+\cref{def:structns} symbolically with \texttt{sympy}: it forms the
+parametric matrix, expands each principal minor, and inspects the sign of
+every monomial coefficient. A single negative coefficient returns
+\texttt{False}; all-nonnegative returns \texttt{True}; a case the
+symbolic engine cannot resolve returns \texttt{None}. This is exactly the
+condition tested by the LEARN P-matrix pre-filter of \cref{sec:rlf-pmatrix}
+under different terminology.
+
+The role of this test in the stability question is precisely delimited by
+the following theorem, whose two halves are the source of the necessary
+$\ne$ sufficient caveat.
+
+\begin{theorem}[Blanchini--Giordano
+{\citep{blanchini2017polyhedral}}]
+\label{thm:bdc}
+For $\mat{J}=\mat{B}\mat{D}\mat{C}$ with $\mat{D}$ ranging over positive
+diagonal matrices:
+\emph{(i)} structural non-singularity (\cref{def:structns}) is
+\emph{necessary} for the existence of a common polyhedral Lyapunov
+function, hence for $\mat{J}$ to be Hurwitz for all $\mat{D}\succ0$; and
+\emph{(ii)} a polyhedral Lyapunov function exists \emph{iff} the Jacobian
+is structurally non-singular \emph{and} does not admit a marginal
+(imaginary-axis) crossing --- a condition that principal-minor signs
+alone cannot see.
+\end{theorem}
+
+Concretely, a family of P-matrices can still lose stability through a
+complex-conjugate pair crossing the imaginary axis (a Hopf-type
+crossing), and no sign condition on principal minors detects it. Passing
+the minor test therefore \emph{does not} certify structural stability.
+
+\subsection{The screening function returns no positive verdict}
+
+Because the polyhedral Lyapunov construction of part~(ii) of
+\cref{thm:bdc} is \emph{not} implemented in this module, the screening
+function \code{is\_structurally\_stable\_bdc} is deliberately built to
+\emph{refute} structural stability, never to confirm it. It combines two
+refutation mechanisms:
+\begin{enumerate}
+\item the necessary condition of \cref{def:structns} --- if it returns
+\texttt{False}, structural stability is refuted;
+\item random sampling of positive vectors $\vect{d}$ (log-uniform over
+several decades, where ill-conditioned Hopf crossings live), with a
+direct eigenvalue check of $\mat{B}\,\diag(\vect{d})\,\mat{C}$ on the
+stoichiometric subspace (the structural zero eigenvalues from
+conservation laws are excluded). One non-Hurwitz sample is a rigorous
+counterexample, returned in \code{counterexample\_d}.
+\end{enumerate}
+If neither mechanism fires, the verdict is \texttt{None}
+(\emph{undetermined}) --- \emph{never} \texttt{True}. For example, the
+network $\emptyset\to X_2$, $X_3\to X_2$, $X_2\to X_2+X_1$,
+$X_3\to X_1$, $X_3+X_1\to X_1$ passes the minor test yet admits a
+$\vect{d}>\vect{0}$ with Jacobian eigenvalues
+$\{-40,\,1.18\pm9.94i\}$, which the sampler catches and reports as
+\texttt{False}. To \emph{certify} structural attractivity, use the
+Robust Lyapunov Function machinery of \cref{sec:rlf}, which constructs an
+actual piecewise-linear Lyapunov function.
+
+\subsection{The dual object}
 \label{sec:bdc-dual}
 
-\citet{blanchini2022dual} showed that the dual network, whose Jacobian is
-$\mat{J}^* = \mat{C}^\top \mat{D} \mat{B}^\top$ (the roles of $\mat{B}$
-and $\mat{C}$ swapped), shares the structural stability of the primal:
-if the primal admits a polyhedral Lyapunov function for all $\mat{D}
-\succ 0$, so does the dual, and vice versa. The function
-\verb|dual_network(network)| computes $\mat{B}^* = \mat{C}^\top$ and
-$\mat{C}^* = \mat{B}^\top$, and
-\verb|dual_is_structurally_stable(network)| runs the structural
-non-singularity test on the dual matrices. This duality provides a
-useful structural symmetry: two biologically distinct networks may have
-equivalent stability properties through the BDC framework.
+\citet{blanchini2022dual} prove that the \emph{dual reaction network} of
+a CRN --- a genuinely different network built by a specific construction
+--- inherits the primal's structural stability: the primal admits a
+polyhedral Lyapunov function for all $\mat{D}\succ0$ iff the dual does.
+This is a substantive result about two distinct networks.
+
+The toolkit's \code{dual\_network(network)} does \emph{not} build that
+network. It returns the formal \emph{transpose} object with
+$\mat{B}^\ast=\mat{C}^\top$ and $\mat{C}^\ast=\mat{B}^\top$, whose
+Jacobian is
+\begin{equation}
+  \mat{J}^\ast = \mat{C}^\top\mat{D}\,\mat{B}^\top = \mat{J}^\top
+  \label{eq:bdc-dual}
+\end{equation}
+for the same $\mat{D}$. Since $\mat{J}^\ast=\mat{J}^\top$, every spectral
+and principal-minor property of $\mat{J}^\ast$ is \emph{identical} to that
+of $\mat{J}$, so \code{dual\_is\_structurally\_stable}, which runs the
+non-singularity screen of \cref{def:structns} on the transpose, yields no
+information beyond the primal screen. We flag this explicitly to avoid the
+common misreading that the toolkit realises the Blanchini--Giordano
+(2022) dual-network construction: it does not. The transpose is retained
+because it is occasionally convenient for cross-checking the symbolic
+minor expansion, not as a stability certificate.
 
 
 % ======================================================================

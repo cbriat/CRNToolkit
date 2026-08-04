@@ -67,10 +67,10 @@ notebook = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/corentinbriat/SRNTools"
-Documentation = "https://github.com/corentinbriat/SRNTools/blob/main/docs/manual.pdf"
-Repository = "https://github.com/corentinbriat/SRNTools"
-Issues = "https://github.com/corentinbriat/SRNTools/issues"
+Homepage = "https://github.com/cbriat/SRNTools"
+Documentation = "https://github.com/cbriat/SRNTools/blob/main/docs/manual.pdf"
+Repository = "https://github.com/cbriat/SRNTools"
+Issues = "https://github.com/cbriat/SRNTools/issues"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -9,7 +9,7 @@ to keep in mind when proposing changes.
 Clone and install in editable mode:
 
 ```bash
-git clone https://github.com/corentinbriat/SRNTools.git
+git clone https://github.com/cbriat/SRNTools.git
 cd SRNTools
 pip install -e ".[test,plot,analysis,sbml]"
 ```
