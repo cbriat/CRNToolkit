@@ -14,9 +14,9 @@ import numpy as np
 
 from cme_toolkit import ReactionNetwork
 from cme_toolkit.foster_lyapunov import (
-    characteristic_matrix, test_ergodicity, test_robust_ergodicity,
-    test_interval_ergodicity, test_sign_ergodicity,
-    test_structural_ergodicity,
+    characteristic_matrix, check_ergodicity, check_robust_ergodicity,
+    check_interval_ergodicity, check_sign_ergodicity,
+    check_structural_ergodicity,
 )
 
 
@@ -36,11 +36,11 @@ def main():
     print(data.A)
     print("source vector b =", data.b, "\n")
 
-    print(test_ergodicity(ge).summary())
+    print(check_ergodicity(ge).summary())
     print()
-    print(test_sign_ergodicity(ge).summary())
+    print(check_sign_ergodicity(ge).summary())
     print()
-    print(test_structural_ergodicity(ge).summary())
+    print(check_structural_ergodicity(ge).summary())
 
     print("\n### Robust ergodicity over uncertain rate constants")
 
@@ -53,7 +53,7 @@ def main():
         n.add_mass_action(reactants={"P": 1}, rate=p["gp"])
         return n
 
-    rr = test_robust_ergodicity(
+    rr = check_robust_ergodicity(
         factory, {"km": (40, 60), "gm": (0.3, 0.7), "gp": (0.1, 0.3)})
     print(rr.summary())
 
@@ -65,7 +65,7 @@ def main():
     mm.add_mass_action(reactants={"C": 1}, products={"E": 1, "P": 1}, rate=2.0)
     mm.add_mass_action(reactants={"P": 1}, rate=0.5)
     mm.add_mass_action(reactants={"S": 1}, rate=0.5)
-    print(test_ergodicity(mm, certificate="auto").summary())
+    print(check_ergodicity(mm, certificate="auto").summary())
 
 
 if __name__ == "__main__":

@@ -29,6 +29,9 @@ import matplotlib.pyplot as plt
 from cme_toolkit import (
     ReactionNetwork, deficiency_report, plot_reaction_graph,
 )
+from pathlib import Path
+
+_OUT = Path(__file__).resolve().parent
 
 
 def birth_death():
@@ -88,7 +91,7 @@ def main():
         print()
         plot_reaction_graph(net, ax=ax, colour_by=mode, title=name)
     fig.tight_layout()
-    fig.savefig("crn_properties_overview.png", dpi=140)
+    fig.savefig(_OUT / "crn_properties_overview.png", dpi=140)
     print("\nsaved crn_properties_overview.png")
 
 

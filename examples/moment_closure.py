@@ -44,6 +44,9 @@ from cme_toolkit import (
     direct_method,
     solve_moments,
 )
+from pathlib import Path
+
+_OUT = Path(__file__).resolve().parent
 
 
 # Network: bimolecular X+X -> X gives state-dependent variance.
@@ -120,5 +123,5 @@ ax.legend(fontsize=8)
 ax.spines["top"].set_visible(False)
 ax.spines["right"].set_visible(False)
 fig.tight_layout()
-fig.savefig("moment_closure_comparison.png", dpi=120)
+fig.savefig(_OUT / "moment_closure_comparison.png", dpi=120)
 print("\nSaved moment_closure_comparison.png")

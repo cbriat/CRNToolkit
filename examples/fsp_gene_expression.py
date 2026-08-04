@@ -18,6 +18,9 @@ import numpy as np
 from cme_toolkit import (
     ReactionNetwork, solve_fsp, plot_joint_heatmap, marginals,
 )
+from pathlib import Path
+
+_OUT = Path(__file__).resolve().parent
 
 
 def main():
@@ -54,7 +57,7 @@ def main():
             species_names=("M", "P"), cmap="magma",
             title=f"Gene expression p(M, P) at t = {t_final}",
         )
-        out["fig"].savefig("fsp_gene_expression_joint.png", dpi=130)
+        out["fig"].savefig(_OUT / "fsp_gene_expression_joint.png", dpi=130)
         print("\nsaved fsp_gene_expression_joint.png")
     except Exception as e:  # pragma: no cover
         print("(matplotlib not available:", e, ")")

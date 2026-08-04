@@ -78,7 +78,7 @@ ergodic iff $A$ is Hurwitz, i.e. iff there is $v>0$ with $Av<0$
 (Gupta-Briat-Khammash 2014)."""),
     code("""import numpy as np
 from cme_toolkit import ReactionNetwork
-from cme_toolkit.foster_lyapunov import characteristic_matrix, test_ergodicity
+from cme_toolkit.foster_lyapunov import characteristic_matrix, check_ergodicity
 
 ge = ReactionNetwork(species=["M", "P"])
 ge.add_mass_action(products={"M": 1}, rate=50.0)
@@ -89,14 +89,14 @@ ge.add_mass_action(reactants={"P": 1}, rate=0.2)
 data = characteristic_matrix(ge)
 print("A =\\n", data.A, "\\nb =", data.b)
 print()
-print(test_ergodicity(ge).summary())"""),
+print(check_ergodicity(ge).summary())"""),
     md(r"""The Briat-Khammash (2021) variants handle uncertain rates:
 sign, structural, interval, and robust ergodicity."""),
     code("""from cme_toolkit.foster_lyapunov import (
-    test_sign_ergodicity, test_structural_ergodicity, test_robust_ergodicity)
+    check_sign_ergodicity, check_structural_ergodicity, check_robust_ergodicity)
 
-print(test_sign_ergodicity(ge).summary()); print()
-print(test_structural_ergodicity(ge).summary()); print()
+print(check_sign_ergodicity(ge).summary()); print()
+print(check_structural_ergodicity(ge).summary()); print()
 
 def factory(p):
     n = ReactionNetwork(species=["M", "P"])
@@ -106,7 +106,7 @@ def factory(p):
     n.add_mass_action(reactants={"P": 1}, rate=p["gp"])
     return n
 
-print(test_robust_ergodicity(
+print(check_robust_ergodicity(
     factory, {"km": (40, 60), "gm": (0.3, 0.7), "gp": (0.1, 0.3)}).summary())"""),
 ]
 nb10.metadata = META

@@ -22,6 +22,9 @@ import numpy as np
 from cme_toolkit import (
     ReactionNetwork, solve_sfsp, plot_joint_heatmap, marginals,
 )
+from pathlib import Path
+
+_OUT = Path(__file__).resolve().parent
 
 
 def main():
@@ -73,7 +76,7 @@ def main():
             species_names=("A", "B"), cmap="magma",
             title="Toggle switch: stationary p(A, B) (sFSP)",
         )
-        out["fig"].savefig("sfsp_toggle_switch_joint.png", dpi=130)
+        out["fig"].savefig(_OUT / "sfsp_toggle_switch_joint.png", dpi=130)
         print("\nsaved sfsp_toggle_switch_joint.png")
     except Exception as e:  # pragma: no cover
         print("(matplotlib not available:", e, ")")

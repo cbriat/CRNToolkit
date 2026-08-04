@@ -13,6 +13,9 @@ from cme_toolkit.deterministic import (
     simulate_deterministic, steady_states, local_stability,
     lyapunov_stability, rre_rhs,
 )
+from pathlib import Path
+
+_OUT = Path(__file__).resolve().parent
 
 
 def gene_expression():
@@ -73,7 +76,7 @@ def main():
         seen = dict(zip(labels, handles))
         ax.legend(seen.values(), seen.keys())
         fig.tight_layout()
-        fig.savefig("deterministic_stability.png", dpi=130)
+        fig.savefig(_OUT / "deterministic_stability.png", dpi=130)
         print("\n  saved deterministic_stability.png")
     except Exception as e:  # pragma: no cover
         print("  (matplotlib not available:", e, ")")

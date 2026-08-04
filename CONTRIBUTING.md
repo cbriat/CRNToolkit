@@ -9,23 +9,38 @@ to keep in mind when proposing changes.
 Clone and install in editable mode:
 
 ```bash
-git clone https://github.com/<your-org>/cme_toolkit.git
-cd cme_toolkit
-pip install -e ".[test]"
+git clone https://github.com/corentinbriat/SRNTools.git
+cd SRNTools
+pip install -e ".[test,plot,analysis,sbml]"
 ```
 
-The runtime requirements are NumPy and SciPy. The optional `test` extra adds
-`pytest`; the optional `plot` extra adds Matplotlib for the example notebooks.
+The runtime requirements are NumPy, SciPy and SymPy. The optional `test` extra
+adds `pytest` and `pytest-cov`; `plot` adds Matplotlib, `analysis` adds CVXPY
+and NetworkX for the SDP and graph-based certificates, and `sbml` adds
+`python-libsbml`. Parts of the test suite import each of these, so install all
+four extras for a full local run — this is exactly what CI installs.
 
 ## Running the tests
 
 ```bash
-python3 tests/test_all.py
+pytest tests/
 ```
 
-The test script prints each assertion as it passes and exits 0 on success.
-The full suite runs in roughly ten seconds on a laptop. CI runs the same
-script on every push and pull request.
+CI runs this same command on every push and pull request, across Python
+3.9-3.13 on Linux and macOS, and reports coverage. To see the coverage report
+locally:
+
+```bash
+pytest tests/ --cov=cme_toolkit --cov-report=term-missing
+```
+
+Each test module is additionally runnable as a standalone script (`python3
+tests/test_all.py`), which prints one line per check and exits non-zero on
+failure. That is handy while iterating, but `pytest tests/` is the
+authoritative run — the single-file scripts cover only a fraction of the
+package.
+
+The full suite runs in roughly ten seconds on a laptop.
 
 ## Building the manual
 
@@ -83,5 +98,5 @@ Please open an issue with:
 
 1. Fork the repository and create a feature branch.
 2. Add tests covering your change.
-3. Run `python3 tests/test_all.py` and confirm everything passes.
+3. Run `pytest tests/` and confirm everything passes.
 4. Open a pull request describing the change and linking to any relevant issues.

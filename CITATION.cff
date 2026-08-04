@@ -1,0 +1,33 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "cme_toolkit: analysis and simulation tools for the Chemical Master Equation"
+abstract: >-
+  A Python toolkit for the analysis and simulation of the Chemical Master
+  Equation of a stochastic reaction network. Covers finite state projection,
+  the Gillespie family of stochastic simulation algorithms (including delays
+  and time-varying propensities), moment closure, phase-type delay
+  approximation with the exact Briat-Khammash augmentation, Foster-Lyapunov
+  ergodicity certificates, robust Lyapunov functions, BDC structural
+  stability, adaptation and ACR/RPA analysis, and SBML I/O.
+type: software
+authors:
+  - family-names: Briat
+    given-names: Corentin
+    email: corentin.briat@protonmail.com
+repository-code: "https://github.com/corentinbriat/SRNTools"
+url: "https://github.com/corentinbriat/SRNTools"
+license: MIT
+version: 0.10.0
+date-released: "2026-06-14"
+keywords:
+  - chemical master equation
+  - finite state projection
+  - stochastic reaction networks
+  - stochastic simulation algorithm
+  - moment closure
+  - phase-type distribution
+  - ergodicity
+  - Foster-Lyapunov
+  - robust perfect adaptation
+  - SBML
+  - systems biology

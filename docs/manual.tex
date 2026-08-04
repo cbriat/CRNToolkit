@@ -1028,11 +1028,11 @@ admits no positive equilibrium at all.
 \citet{shinar2010structural} prove that a deficiency-1 mass-action
 system admitting a positive steady state has ACR in species $S$
 whenever two non-terminal complexes differ only in species $S$.
-\verb|test_shinar_feinberg_acr| applies this criterion exactly: it
+\verb|check_shinar_feinberg_acr| applies this criterion exactly: it
 runs the structural analysis, enumerates non-terminal complex pairs
 that differ in a single species, and reports the certified ACR
 species. A complementary structural test
-(\verb|test_kms_structural_acr|) extends the criterion to some cases
+(\verb|check_kms_structural_acr|) extends the criterion to some cases
 that fall outside the deficiency-1 hypothesis, by requiring both the
 single-species complex-pair condition and that the species lies in the
 left null space of $\mat{S}$ (i.e.\ is conserved).
@@ -1067,7 +1067,7 @@ $\kappa > 0$ with
 \begin{equation}
   \vect{q}^\top \mat{S} = (\kappa, -1, 0, \ldots, 0).
 \end{equation}
-\verb|test_rpa| searches over all ordered reaction pairs and species
+\verb|check_rpa| searches over all ordered reaction pairs and species
 permutations, applying the appropriate condition for the chosen
 setting. When the conditions hold it reports $\vect{q}$, $\kappa$, the
 antithetic vs.\ homothetic classification (based on the sign pattern
@@ -1593,12 +1593,12 @@ scipy eigenvalue cutting-plane fallback, and an LP-only tier) live in
 When the rate constants are uncertain, \citet{briat2021ergodicity} show
 that interval ergodicity over $\{\mat{A} : \mat{A}^- \le \mat{A} \le
 \mat{A}^+\}$ reduces to Hurwitz-stability of the upper-bound matrix
-$\mat{A}^+$ (\verb|test_interval_ergodicity|), robust ergodicity over a
+$\mat{A}^+$ (\verb|check_interval_ergodicity|), robust ergodicity over a
 parameter box is certified at the box's worst vertex
-(\verb|test_robust_ergodicity|), and for networks free of conversion and
+(\verb|check_robust_ergodicity|), and for networks free of conversion and
 autocatalytic reactions, structural ergodicity coincides with sign
 ergodicity of the characteristic sign pattern
-(\verb|test_sign_ergodicity|, \verb|test_structural_ergodicity|).
+(\verb|check_sign_ergodicity|, \verb|check_structural_ergodicity|).
 
 % ======================================================================
 \section{Deterministic Analysis}
@@ -1651,6 +1651,125 @@ Lyapunov-decrease LP $\max \vect{c}_k^\top \mat{Q}_\ell \vect{r}$ over
 each active region and extremal. The graphical Max-Min characterisation
 of $M$-networks (Theorem~4) is screened by \verb|is_M_network| using
 networkx, and \verb|analyze_rlf| reports the overall structural verdict.
+
+\subsection{LP-based construction (Method \#3)}
+\label{sec:rlf-lp}
+
+The third construction method, \verb|construct_pwl_rlf_lp|, mirrors
+LEARN's \texttt{ConstructL1.m} (the Sum-of-Currents form, $w = 1$). For
+a partition matrix $\mat{H} \in \R^{p\times\nu}$ with
+$\ker\mat{H} = \ker\mat{\Gamma}$ (default $\mat{H} = \mat{\Gamma}$),
+the LP enumerates all $2^p$ sign patterns $\vect{\sigma} \in
+\{\pm 1\}^p$ and retains those for which the polyhedral region
+$W_\sigma = \{\vect{r} \ge \vect{0} : \mat{\Sigma}\mat{H}\vect{r} \ge
+\vect{0}\}$ has non-empty interior (a feasibility LP).
+
+For each non-empty region $j$ and each reaction $\ell$, a structural
+sign-pattern mask $C_{j\ell} \in \{-1, 0, +1, \mathrm{NaN}\}$ is
+computed from
+\[
+  \vect{I}^{(j,\ell)} \;=\; \max(\vect{0}, -\vect{g}_\ell) \odot
+  \vect{\sigma}_j,
+\]
+where $\vect{g}_\ell$ is the $\ell$-th column of $\mat{\Gamma}$.
+Conflicting signs across reactants force $c_{j\ell} = 0$; uniformly
+positive or negative entries determine the sign of $c_{j\ell}$;
+inputs with no reactants in the region are unconstrained.
+
+The LP minimises $\sum_{j,\ell}|c_{j\ell}|$ subject to
+\[
+  \vect{c}_j = \vect{L}^\top \mat{\Sigma}_j \mat{H},
+  \qquad \vect{L} \ge \vect{0}, \qquad
+  \mathbf{1}^\top \vect{L} \ge 2, \qquad
+  \mat{C}\vect{v} = \vect{0} \;\forall \vect{v} \in \ker\mat{\Gamma},
+\]
+with a \emph{shared} multiplier $\vect{L} \in \R^{1\times p}$ across all
+regions (the Sum-of-Currents form). The L1 objective drives sparsity,
+yielding the most compact RLF possible.
+
+\subsection{Structural verification (\texttt{checkRLF})}
+\label{sec:rlf-checkrlf}
+
+The verification \verb|verify_rlf_structural| ports LEARN's
+\texttt{checkRLF.m} sign-pattern test. For each piece $\vect{c}_j$
+(after doubling with $-\vect{c}_j$), it computes two species index
+sets via feasibility LPs: $S_+$ contains species whose stoichiometry
+row is a non-negative combination of $\{\vect{c}_j - \vect{c}_i\}_{i\ne
+j}$, and $S_-$ uses the negations. Then for each reaction $\ell$ with
+$c_{j\ell} > 0$, every reactant must lie in $S_-$; if $c_{j\ell} < 0$,
+in $S_+$. This is the verification paired with the LP construction's
+correctness proof; it is structurally more lenient than the strict
+max-piece test in \verb|verify_rlf|.
+
+\subsection{P-matrix necessary condition}
+\label{sec:rlf-pmatrix}
+
+The function \verb|p_matrix_necessary_condition| ports LEARN's
+\texttt{checkPmatrix.m} via symbolic algebra. It builds the
+parameter-dependent Jacobian $\mat{J}(\vect\rho) = -\mat{\Gamma}\,
+\mathrm{diag}(\vect\rho)\,\mat{\nu}_{in}^\top$ as a symbolic matrix
+(sympy), expands every principal minor as a polynomial in the
+rate-derivatives $\rho_{ij}$, and checks that each monomial
+coefficient is non-negative. A negative coefficient rules out a PWL
+RLF immediately; success is non-informative. The distributive PTM
+cycle (paper Fig.~9d) is correctly rejected by this test.
+
+The default \verb|analyze_rlf| pipeline runs the P-matrix test first
+as a fast pre-filter (typically $<1$~s up to 9 species), then attempts
+the iterative method (Theorem~3), and falls back to the LP method
+(Method~\#3) when the iterative method fails and the number of species
+is at most $8$.
+
+
+% ======================================================================
+\section{BDC Decomposition and Structural Stability}
+\label{sec:bdc}
+
+The structural Jacobian of a reaction network with monotone kinetics
+factors as $\mat{J}(\vect{x}) = \mat{B}\,\mat{D}(\vect{x})\,\mat{C}$,
+where $\mat{B} = \mat{\Gamma}$ is the stoichiometry matrix,
+$\mat{C} = \mat{\nu}_{in}^\top$ is the reactant matrix transposed, and
+$\mat{D}(\vect{x}) = \mathrm{diag}(d_l(\vect{x}))$ collects the positive
+partial-derivatives $d_l = \partial R_l / \partial x_{j(l)} > 0$
+\citep{blanchini2014piecewise,blanchini2017polyhedral}. The factorisation
+isolates the structural part ($\mat{B}, \mat{C}$) from the kinetic part
+($\mat{D}$), making the resulting stability tests
+\emph{kinetics-independent}: they hold for any monotone propensities,
+including mass-action, Michaelis-Menten, and Hill.
+
+The module \texttt{cme\_toolkit.bdc} provides:
+\begin{itemize}
+  \item \verb|bdc_decomposition(network)| returns the matrices
+    $\mat{B}, \mat{C}$ and a \verb|jacobian(d)| evaluator.
+  \item \verb|structural_non_singularity(network)| runs the
+    Blanchini-Giordano (2017, Theorem 1) test: every principal minor
+    of $-\mat{B}\mat{D}\mat{C}$, expanded as a polynomial in
+    $\vect{d} > \vect{0}$, must have only non-negative coefficients.
+    The test is performed symbolically with \texttt{sympy} and is the
+    same condition as the LEARN P-matrix test exposed here under the
+    Blanchini terminology.
+  \item \verb|is_structurally_stable_bdc(network, sample_n_vertices=k)|
+    combines the symbolic non-singularity test with optional Monte
+    Carlo verification: $k$ random positive $\vect{d}$ vectors are
+    sampled and the eigenvalues of $\mat{B}\,\mathrm{diag}(\vect{d})\,\mat{C}$
+    are computed (zero eigenvalues from conservation laws are
+    excluded).
+\end{itemize}
+
+\subsection{Dual reaction networks}
+\label{sec:bdc-dual}
+
+\citet{blanchini2022dual} showed that the dual network, whose Jacobian is
+$\mat{J}^* = \mat{C}^\top \mat{D} \mat{B}^\top$ (the roles of $\mat{B}$
+and $\mat{C}$ swapped), shares the structural stability of the primal:
+if the primal admits a polyhedral Lyapunov function for all $\mat{D}
+\succ 0$, so does the dual, and vice versa. The function
+\verb|dual_network(network)| computes $\mat{B}^* = \mat{C}^\top$ and
+$\mat{C}^* = \mat{B}^\top$, and
+\verb|dual_is_structurally_stable(network)| runs the structural
+non-singularity test on the dual matrices. This duality provides a
+useful structural symmetry: two biologically distinct networks may have
+equivalent stability properties through the BDC framework.
 
 
 % ======================================================================

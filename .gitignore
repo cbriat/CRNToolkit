@@ -84,3 +84,12 @@ Thumbs.db
 
 # Local build artifacts
 docs/preview-*.png
+
+# Generated figures. The scripts under examples/ write their PNGs into the
+# current working directory, so running them from the repository root drops
+# figures at the top level as well as in examples/.
+/*.png
+examples/*.png
+
+# Knowledge-graph output (large, regenerable)
+graphify-out/

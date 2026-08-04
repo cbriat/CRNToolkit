@@ -15,7 +15,7 @@ import numpy as np
 
 from cme_toolkit import (
     ReactionNetwork, to_sbml_string, from_sbml_string,
-    simulate_deterministic, test_ergodicity,
+    simulate_deterministic, check_ergodicity,
 )
 
 
@@ -39,8 +39,8 @@ def main():
     print(f"rate constants: {[r.rate_constant for r in copy.reactions]}")
     print(f"reaction kinds: {[r.kind for r in copy.reactions]}")
 
-    r_orig = test_ergodicity(net)
-    r_copy = test_ergodicity(copy)
+    r_orig = check_ergodicity(net)
+    r_copy = check_ergodicity(copy)
     print(f"\nergodic (orig): {r_orig.ergodic}, decay rate "
           f"{r_orig.decay_rate:.6f}")
     print(f"ergodic (copy): {r_copy.ergodic}, decay rate "

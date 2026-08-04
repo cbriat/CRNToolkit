@@ -1,7 +1,7 @@
 # cme_toolkit
 
-[![tests](https://github.com/your-org/cme_toolkit/actions/workflows/tests.yml/badge.svg)](https://github.com/your-org/cme_toolkit/actions/workflows/tests.yml)
-[![manual](https://github.com/your-org/cme_toolkit/actions/workflows/build-manual.yml/badge.svg)](https://github.com/your-org/cme_toolkit/actions/workflows/build-manual.yml)
+[![tests](https://github.com/corentinbriat/SRNTools/actions/workflows/tests.yml/badge.svg)](https://github.com/corentinbriat/SRNTools/actions/workflows/tests.yml)
+[![manual](https://github.com/corentinbriat/SRNTools/actions/workflows/build-manual.yml/badge.svg)](https://github.com/corentinbriat/SRNTools/actions/workflows/build-manual.yml)
 [![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
@@ -51,7 +51,7 @@ toolchains for analyzing its dynamics:
     exactly.
 * **Structural and stability analysis**:
   * **Irreducibility** (`cme_toolkit.irreducibility`): the
-    Gupta-Khammash (2015) test for whether the non-negative orthant is
+    Gupta-Khammash (2018) test for whether the non-negative orthant is
     the unique irreducible state-space, via absorbing-state detection,
     birth/death cascades, the Hermite-normal-form lattice condition
     (Theorem 4.6), and conservation-law / bounded-species analysis.
@@ -66,10 +66,21 @@ toolchains for analyzing its dynamics:
     and Jacobian and quadratic-Lyapunov stability classification
     (recovers Schlogl bistability).
   * **Robust Lyapunov Functions** (`cme_toolkit.rlf`): the
-    Al-Radhawi-Angeli-Sontag (2020) framework certifying structural
-    attractivity via rank-one extremals, the iterative convex
-    piecewise-linear RLF construction (Theorem 3), a verification LP,
-    and the graphical Max-Min / M-network test (Theorem 4).
+    Al-Radhawi-Angeli-Sontag (2020) LEARN framework certifying
+    structural attractivity via rank-one extremals, the iterative
+    convex piecewise-linear RLF construction (Theorem 3), the
+    LP-based construction (Method #3, `ConstructL1`), the graphical
+    Max-Min / M-network test (Theorem 4), strict and structural
+    verification routines (`verify_rlf`, `verify_rlf_structural`),
+    and the P-matrix necessary condition via symbolic principal-minor
+    expansion.
+  * **BDC decomposition and structural stability**
+    (`cme_toolkit.bdc`): the Blanchini-Giordano (Automatica 2014,
+    2017) structural Jacobian factorisation `J(x) = B D(x) C` and
+    structural Hurwitz test, plus the dual-network construction of
+    Blanchini-Giordano (IEEE L-CSS 2022). Kinetics-independent: the same
+    test applies to mass-action, Michaelis-Menten, Hill, and any
+    monotone propensities.
 * **Visualization** (`cme_toolkit.visualization`): a 3D waterfall plot
   for distributions over time `p(x; t)` (paired with
   `solve_fsp_timeseries`, which evaluates the CME at every requested
@@ -116,8 +127,8 @@ A user manual covering theory, API, and worked examples is in
 ## Installation
 
 ```bash
-git clone https://github.com/your-org/cme_toolkit.git
-cd cme_toolkit
+git clone https://github.com/corentinbriat/SRNTools.git
+cd SRNTools
 pip install -e .
 ```
 
@@ -220,10 +231,12 @@ net.add_mass_action(reactants={"M": 1}, products={"M": 1, "P": 1}, rate=4.0)
 net.add_mass_action(reactants={"P": 1}, rate=0.2)
 
 # Custom propensities work too (must accept a state vector).
+# Here P represses transcription of M with a Hill-type rate; `x` is the
+# state vector ordered as `species`, so `x[1]` is the P count.
 net.add_reaction(
-    stoich={"U": 1},
+    stoich={"M": 1},
     propensity=lambda x: 200.0 / (1.0 + x[1] ** 1.5),
-    name="produce U",
+    name="repressed transcription",
 )
 ```
 
@@ -280,6 +293,7 @@ cme_toolkit/
     foster_lyapunov.py  ergodicity tests (Gupta-Briat-Khammash et al.)
     deterministic.py  RRE simulation, steady states, stability
     rlf.py            Robust Lyapunov Functions (Al-Radhawi et al.)
+    bdc.py            BDC decomposition, structural stability, dual networks
     visualization.py  3D waterfall + joint heatmap with marginals
     sbml.py           SBML Level 3 import / export (libsbml)
     crn_structure.py  Complexes, linkage classes, deficiency (Feinberg)
@@ -307,21 +321,34 @@ cme_toolkit/
     test_crn_properties.py  WR / reversibility / complex+detailed balance / endotactic
     test_araujo_liotta.py  Grobner-basis RPA polynomial extraction
     test_buffering.py  Hirono buffering and Hong-Moon-Hirono-Kim flux RPA
+    test_rlf_lp.py    LP-based RLF construction (LEARN Method #3)
+    test_ergodicity_hierarchy.py  LP / nq / SDP / copositive certificates
+    test_robust_structural.py  Briat-Khammash robustness, BDC, dual networks
   .github/workflows/  CI configuration
 ```
 
 ## Running the tests
 
+The suite is run with `pytest`. Several test modules need the optional
+extras, so install those alongside `test`:
+
+```bash
+pip install -e ".[test,plot,analysis,sbml]"
+pytest tests/
+```
+
+To reproduce the coverage report that CI publishes:
+
+```bash
+pytest tests/ --cov=cme_toolkit --cov-report=term-missing
+```
+
+Every test module is also runnable on its own as a script (each has a
+`main()` that prints one line per check and exits non-zero on failure),
+which is convenient when iterating on a single area:
+
 ```bash
 python3 tests/test_all.py
-python3 tests/test_new_modules.py
-python3 tests/test_analysis.py
-python3 tests/test_visualization.py
-python3 tests/test_sbml.py
-python3 tests/test_adaptation.py
-python3 tests/test_crn_properties.py
-python3 tests/test_araujo_liotta.py
-python3 tests/test_buffering.py
 ```
 
 The full suite runs in roughly ten seconds.
@@ -346,8 +373,8 @@ The structural and stability analysis tools implement:
    *A Scalable Computational Framework for Establishing Long-Term Behavior of Stochastic Reaction Networks*,
    PLoS Comput. Biol. **10**, e1003669 (2014).
 5. Gupta, A. and Khammash, M.,
-   *A scalable method for finding irreducible state-spaces for stochastic models of biochemical reaction networks*,
-   arXiv:1505.06594 (2015).
+   *Computational Identification of Irreducible State-Spaces for Stochastic Reaction Networks*,
+   SIAM J. Appl. Dyn. Syst. **17**, 1213-1266 (2018).
 6. Briat, C. and Khammash, M.,
    *Ergodicity, Output-Controllability, and Antithetic Integral Control of Uncertain Stochastic Reaction Networks*,
    IEEE Trans. Automat. Contr. **66**, 2087-2098 (2021).

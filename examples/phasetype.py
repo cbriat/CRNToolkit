@@ -29,6 +29,9 @@ from cme_toolkit import (
     delay_ssa,
     direct_method,
 )
+from pathlib import Path
+
+_OUT = Path(__file__).resolve().parent
 
 
 # --------------------------------------------------------------------------
@@ -88,7 +91,7 @@ ax.legend()
 ax.spines["top"].set_visible(False)
 ax.spines["right"].set_visible(False)
 fig.tight_layout()
-fig.savefig("phasetype_fitting.png", dpi=120)
+fig.savefig(_OUT / "phasetype_fitting.png", dpi=120)
 print("Saved phasetype_fitting.png")
 
 
@@ -140,7 +143,7 @@ ax.legend(fontsize=8)
 ax.spines["top"].set_visible(False)
 ax.spines["right"].set_visible(False)
 fig.tight_layout()
-fig.savefig("phasetype_augmentation.png", dpi=120)
+fig.savefig(_OUT / "phasetype_augmentation.png", dpi=120)
 print("Saved phasetype_augmentation.png")
 err1 = float(np.max(np.abs(emp_b - ph.cdf(t_grid))))
 err2 = float(np.max(np.abs(emp_b2 - ph.cdf(t_grid))))

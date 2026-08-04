@@ -18,6 +18,9 @@ import numpy as np
 from cme_toolkit import (
     ReactionNetwork, solve_fsp_timeseries, plot_distribution_waterfall,
 )
+from pathlib import Path
+
+_OUT = Path(__file__).resolve().parent
 
 
 def main():
@@ -53,7 +56,7 @@ def main():
             title=f"FSP: p(X; t) for 0 <-> X with b={b}, d={d}",
             xlim=(0, 30),
         )
-        ax.figure.savefig("fsp_birth_death_waterfall.png", dpi=130)
+        ax.figure.savefig(_OUT / "fsp_birth_death_waterfall.png", dpi=130)
         print("\nsaved fsp_birth_death_waterfall.png")
     except Exception as e:  # pragma: no cover
         print("(matplotlib not available:", e, ")")

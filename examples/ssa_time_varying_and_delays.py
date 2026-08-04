@@ -23,6 +23,9 @@ from cme_toolkit import (
     delay_ssa,
     modified_next_reaction,
 )
+from pathlib import Path
+
+_OUT = Path(__file__).resolve().parent
 
 
 # --------------------------------------------------------------------------
@@ -84,7 +87,7 @@ ax.legend(fontsize=8)
 ax.spines["top"].set_visible(False)
 ax.spines["right"].set_visible(False)
 fig.tight_layout()
-fig.savefig("ssa_time_varying.png", dpi=120)
+fig.savefig(_OUT / "ssa_time_varying.png", dpi=120)
 print("Saved ssa_time_varying.png")
 
 
@@ -135,7 +138,7 @@ ax.legend(fontsize=8)
 ax.spines["top"].set_visible(False)
 ax.spines["right"].set_visible(False)
 fig.tight_layout()
-fig.savefig("ssa_delayed.png", dpi=120)
+fig.savefig(_OUT / "ssa_delayed.png", dpi=120)
 print("Saved ssa_delayed.png")
 print(f"Max |empirical - analytical| CDF error: "
       f"{float(np.max(np.abs(emp_cdf - ph.cdf(t_grid)))):.4f}")

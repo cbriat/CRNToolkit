@@ -84,6 +84,9 @@ ax.hist(counts, bins=np.arange(-0.5, counts.max() + 1.5, 1),
         density=True, alpha=0.6, color="#1f77b4",
         edgecolor="white", label="SSA")
 from scipy.stats import poisson
+from pathlib import Path
+
+_OUT = Path(__file__).resolve().parent
 ax.plot(xs, poisson.pmf(xs, mu=8.0), "o-", color="#d62728",
         label="Poisson(8)")
 ax.set_xlabel("X")
@@ -93,7 +96,7 @@ ax.legend()
 ax.spines["top"].set_visible(False)
 ax.spines["right"].set_visible(False)
 fig.tight_layout()
-fig.savefig("ssa_birth_death.png", dpi=120)
+fig.savefig(_OUT / "ssa_birth_death.png", dpi=120)
 print("\nSaved ssa_birth_death.png")
 
 
@@ -131,7 +134,7 @@ ax.legend()
 ax.spines["top"].set_visible(False)
 ax.spines["right"].set_visible(False)
 fig.tight_layout()
-fig.savefig("ssa_gene_expression.png", dpi=120)
+fig.savefig(_OUT / "ssa_gene_expression.png", dpi=120)
 print(f"Saved ssa_gene_expression.png")
 print(f"\nE[M](200) = {mean[-1, 0]:.2f}  (analytical: 100)")
 print(f"E[P](200) = {mean[-1, 1]:.2f}  (analytical: 2000)")

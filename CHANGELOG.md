@@ -5,6 +5,197 @@ All notable changes to `cme_toolkit` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+A release-readiness pass ahead of the first public release, covering
+soundness fixes in the analysis modules and repository/packaging hygiene.
+Individual module changes are described at the level of categories here;
+see the commit history for specifics.
+
+### Fixed
+
+- **Unsound "not ergodic" verdicts.** The ergodicity certificates now
+  distinguish *"this certificate is inconclusive"* (`ergodic is None`)
+  from *"the network is provably not ergodic"* (`ergodic is False`).
+  Previously a certificate that simply failed to find a Lyapunov vector
+  reported `False`, which asserts a strictly stronger (and unjustified)
+  result. Callers that tested `if not result.ergodic` should now test
+  `if result.ergodic is False`.
+- **Unsound structural-stability certificates.** `is_structurally_stable_bdc`
+  no longer reports `True` for networks whose Jacobian is singular on the
+  full state space because of conserved moieties (e.g. `A + B <-> AB`,
+  the enzymatic loop). Such networks now report "undetermined"; structural
+  asymptotic stability is only claimed where it can actually be certified.
+- **Withdrawn ACR criterion.** `check_kms_structural_acr` (formerly
+  `test_kms_structural_acr`) was based on an unsound criterion
+  (non-terminal complex pair plus a conserved species -- a conserved
+  species is not ACR) and was additionally misattributed. It now always
+  returns `is_acr=None` and emits a `DeprecationWarning`; use
+  `check_shinar_feinberg_acr` instead.
+- Additional correctness fixes across the Foster-Lyapunov, RLF, BDC,
+  buffering, CRN and FSP modules, each covered by new regression tests
+  under `tests/`.
+- Compatibility with matplotlib >= 3.9, which removed `cm.get_cmap`.
+- The "Defining a network" example in the README referenced an undeclared
+  species and raised `KeyError`; all three README examples now run.
+
+### Changed
+
+- **Public analysis entry points renamed `test_*` -> `check_*`.** The nine
+  routines `test_ergodicity`, `test_interval_ergodicity`,
+  `test_robust_ergodicity`, `test_sign_ergodicity`,
+  `test_structural_ergodicity`, `test_rpa`, `test_shinar_feinberg_acr`,
+  `test_kms_structural_acr` and `test_acr` are now
+  `check_ergodicity`, `check_interval_ergodicity`, `check_robust_ergodicity`,
+  `check_sign_ergodicity`, `check_structural_ergodicity`, `check_rpa`,
+  `check_shinar_feinberg_acr`, `check_kms_structural_acr` and `check_acr`.
+  They are analysis routines, not tests; the old `test_` prefix caused
+  pytest to collect them as test functions in any project importing them.
+  The former names remain available as deprecated aliases that emit a
+  `DeprecationWarning` and will be removed in a future release.
+- Test suite is now run with `pytest tests/` rather than a single script.
+  Three test modules (`test_rlf_lp.py`, `test_ergodicity_hierarchy.py`,
+  `test_robust_structural.py`) defined a `check()` helper that recorded
+  and printed results but never raised, so under pytest their assertions
+  always passed regardless of outcome. `check()` now raises
+  `AssertionError`, matching the other test modules.
+- CI runs the full suite across Python 3.9-3.13 on Linux and macOS and
+  reports coverage, instead of running a single test file on 3.10-3.12.
+  This raises measured coverage from 24% to 85%.
+- `matplotlib` floor raised to `>=3.5` in the `plot` and `notebook` extras.
+- Corrected bibliography entries in `docs/refs.bib`: `blanchini2022dual`
+  (wrong author list and venue -- it is Blanchini & Giordano, *IEEE L-CSS*
+  **6**:488-493, not a five-author *IEEE TAC* paper), `briat2021ergodicity`
+  (non-resolving DOI), `oseledets2011tt` (typed `@book` with the journal
+  as publisher), and `gupta2015scalable` (superseded arXiv title; now the
+  *SIAM J. Appl. Dyn. Syst.* **17**:1213-1266, 2018 version).
+
+### Added
+
+- `CITATION.cff`.
+- `tests/conftest.py`, which stops pytest from collecting any deprecated
+  `test_*` API alias imported into a test module as if it were a test.
+
+## [0.10.0] - 2026-06-14
+
+### Added
+
+- **BDC decomposition** module (`cme_toolkit.bdc`) implementing the
+  Blanchini-Giordano structural Jacobian factorisation
+  $J(x) = B D(x) C$ where $B = \Gamma$ is the stoichiometry matrix,
+  $C = \nu_{in}^T$ is the reactant matrix transposed, and
+  $D(x) = \mathrm{diag}(d_l(x))$ collects the positive reaction-rate
+  partial-derivatives. The factorisation isolates the structural part
+  ($B$, $C$) from the kinetic part ($D$), so the structural stability
+  test applies to **any monotone kinetics** (mass-action,
+  Michaelis-Menten, Hill, sigmoidal) without modification.
+  - `bdc_decomposition(network)` returns $B$, $C$, the reactant pairs
+    list, and a `jacobian(d)` evaluator for any positive $d$.
+  - `structural_non_singularity(network)` implements the
+    Blanchini-Giordano (*Automatica* 2017) P-matrix sign-pattern
+    test: every principal minor of $-BDC$, expanded as a polynomial
+    in $d > 0$, must have only non-negative coefficients. Uses
+    symbolic algebra (sympy).
+  - `is_structurally_stable_bdc(network, sample_n_vertices=...)`
+    runs the symbolic non-singularity test and optionally a
+    numerical sampling check that draws random positive $D$
+    vertices and verifies Hurwitz stability of $BDC$ on the
+    stoichiometric subspace.
+- **Dual reaction networks** (Blanchini & Giordano, *IEEE L-CSS*
+  **6**:488--493, 2022).
+  - `dual_network(network)` builds the dual network whose Jacobian
+    is $J^* = C^T D B^T$ (the dual swaps the roles of $B$ and $C$).
+  - `dual_is_structurally_stable(network)` runs the structural test
+    on the dual matrices and confirms preservation of stability
+    under duality.
+- `tests/test_robust_structural.py`: 37 checks covering
+  (i) sign-, interval-, robust-, and structural-ergodicity per
+  Briat-Khammash 2021 with concrete failure cases (e.g., interval
+  ergodicity fails when no species degradation), (ii) BDC
+  factorisation matrix shapes and identities, (iii) structural
+  non-singularity passing on enzymatic loop and binding networks,
+  (iv) refusing autocatalytic networks, (v) dual network
+  construction and Jacobian identities, (vi) the primal and dual
+  structural-stability verdicts.
+- Notebook 27 (BDC, dual networks, and structural stability)
+  walking through the BDC factorisation on binding and enzymatic
+  loops, the symbolic P-matrix test on Schlogl-like autocatalytic
+  networks (correctly refused), a 1000-sample Monte Carlo of the
+  Jacobian eigenvalues confirming structural stability, and the
+  primal/dual stability invariance.
+- Notebook 28 (`28_briat_khammash_uncertainty.ipynb`): robust and
+  structural ergodicity under rate uncertainty -- sign-pattern
+  matrices, interval matrices, parameter-dependent matrices, and
+  guidance on choosing the appropriate test.
+
+### Notes
+
+- The BDC framework is **kinetics-independent**. Michaelis-Menten
+  networks fall out of the same `bdc_decomposition` and
+  `is_structurally_stable_bdc` because the rate derivative
+  $\partial R / \partial S = V_{\max} K_M / (K_M + S)^2$ is strictly
+  positive, exactly the condition needed for the BDC analysis. The
+  *Automatica* 2022 result on MM networks specialises this to MM
+  kinetics; the present implementation handles MM as one instance
+  of the broader monotone-kinetics class.
+
+## [0.9.0] - 2026-06-14
+
+### Added
+
+- **LP-based RLF construction** (Method #3 in Al-Radhawi-Angeli-Sontag
+  2020, *PLoS Comput. Biol.* 16(1):e1007681; LEARN
+  `ConstructL1.m`). The `construct_pwl_rlf_lp` function builds a
+  piecewise-linear-in-rates Robust Lyapunov Function $V(x) =
+  \|C R(x)\|_\infty$ by solving a Sum-of-Currents linear program
+  with a structural sign-pattern mask, a shared non-negative
+  multiplier, and kernel constraints from $\ker \Gamma$. Mirrors the
+  reference MATLAB implementation line-for-line and recovers the
+  same RLFs as LEARN on the paper's worked biological examples.
+- **Structural RLF verification** (`verify_rlf_structural`, port of
+  LEARN's `checkRLF.m`). Implements the sign-pattern test from
+  Al-Radhawi-Sontag that establishes the LP method's correctness.
+  Complements the stricter max-piece decay test in `verify_rlf`.
+- **P-matrix necessary condition** (`p_matrix_necessary_condition`,
+  Al-Radhawi-Sontag SI Theorem 6 / LEARN `checkPmatrix.m`). Uses
+  symbolic algebra (sympy) to expand each principal minor of
+  $-\Gamma\,\mathrm{diag}(\rho)\,\nu_{in}^T$ as a polynomial in the
+  rate-derivatives $\rho$ and checks that all coefficients are
+  non-negative. Correctly rules out a PWL RLF for the distributive
+  PTM cycle (paper Fig. 9-d).
+- `RLFAnalysis` now carries `lp` (the LP method's
+  `RLFResult`) and `p_matrix_necessary` fields; `analyze_rlf`
+  automatically invokes the LP method when the iterative one fails,
+  bounded by `lp_partition_max_p` (default 8 species, i.e. up to
+  $2^8 = 256$ sign-pattern regions).
+- `tests/test_rlf_lp.py`: 25 checks validating all three RLF
+  construction methods on the four canonical biological examples
+  from the LEARN paper (simple binding, enzymatic loop, McKeithan
+  kinetic proofreading, double processive PTM cycle), plus the
+  distributive PTM negative case.
+- `tests/test_ergodicity_hierarchy.py`: 12 checks demonstrating the
+  LP $\subseteq$ nq $\subseteq$ SDP $\subseteq$ copositive
+  hierarchy of Gupta-Briat-Khammash 2014 + Briat-Khammash 2021 on a
+  bimolecular network where LP, nq, and SDP all fail but the
+  copositive SDP+NN relaxation certifies ergodicity.
+- Notebook 25 (`25_robust_lyapunov.ipynb`): the LEARN framework
+  end to end -- reversible binding, the enzymatic loop, McKeithan
+  kinetic proofreading (the LP method's headline example), the
+  double processive PTM cycle, and the P-matrix necessary condition
+  ruling out the distributive PTM cycle.
+- Notebook 26 (`26_ergodicity_hierarchy.ipynb`): the LP test on a
+  unimolecular birth-death network, the full hierarchy on the
+  bimolecular network $X + Y \to \emptyset$, and the uncertain-rate
+  variants of Briat-Khammash 2021.
+
+### Changed
+
+- The LP RLF method now returns the *undoubled* $m/2 \times \nu$
+  matrix $C$ encoding $V(x) = \|C R(x)\|_\infty$, matching LEARN's
+  output. Callers wanting the toolkit's $V(x) = \max_k c_k^T R(x)$
+  semantics should append $-C$ as additional rows
+  (`np.vstack([C, -C])`).
+
 ## [0.8.0] - 2026-06-14
 
 ### Added
