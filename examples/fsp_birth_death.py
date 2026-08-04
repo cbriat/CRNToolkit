@@ -15,7 +15,7 @@ reported. The saved figure is ``fsp_birth_death_waterfall.png``.
 """
 import numpy as np
 
-from cme_toolkit import (
+from crn_toolkit import (
     ReactionNetwork, solve_fsp_timeseries, plot_distribution_waterfall,
 )
 from pathlib import Path

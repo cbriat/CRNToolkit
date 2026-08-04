@@ -21,7 +21,7 @@ import time
 import matplotlib.pyplot as plt
 import numpy as np
 
-from cme_toolkit import (
+from crn_toolkit import (
     ReactionNetwork,
     direct_method,
     first_reaction_method,

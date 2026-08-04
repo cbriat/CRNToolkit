@@ -29,5 +29,5 @@ jobs:
       - name: Upload PDF
         uses: actions/upload-artifact@v4
         with:
-          name: cme_toolkit-manual
+          name: crn_toolkit-manual
           path: docs/manual.pdf

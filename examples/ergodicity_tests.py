@@ -12,8 +12,8 @@ Khammash (2014) and the uncertainty-aware variants of Briat & Khammash
 """
 import numpy as np
 
-from cme_toolkit import ReactionNetwork
-from cme_toolkit.foster_lyapunov import (
+from crn_toolkit import ReactionNetwork
+from crn_toolkit.foster_lyapunov import (
     characteristic_matrix, check_ergodicity, check_robust_ergodicity,
     check_interval_ergodicity, check_sign_ergodicity,
     check_structural_ergodicity,

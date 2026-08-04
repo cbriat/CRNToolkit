@@ -19,7 +19,7 @@ The saved figure is ``sfsp_toggle_switch_joint.png``.
 """
 import numpy as np
 
-from cme_toolkit import (
+from crn_toolkit import (
     ReactionNetwork, solve_sfsp, plot_joint_heatmap, marginals,
 )
 from pathlib import Path

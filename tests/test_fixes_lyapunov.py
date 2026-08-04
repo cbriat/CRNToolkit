@@ -1,5 +1,5 @@
 """Regression tests for the mathematical-soundness fixes in
-:mod:`cme_toolkit.foster_lyapunov` and :mod:`cme_toolkit.rlf`.
+:mod:`crn_toolkit.foster_lyapunov` and :mod:`crn_toolkit.rlf`.
 
 Each test pins a counterexample that the pre-fix code answered wrongly,
 so the guarantee being protected is stated in the assertion itself: no
@@ -13,7 +13,7 @@ import warnings
 import numpy as np
 import pytest
 
-from cme_toolkit import (
+from crn_toolkit import (
     ReactionNetwork,
     analyze_rlf,
     characteristic_matrix,
@@ -21,18 +21,18 @@ from cme_toolkit import (
 )
 # The library's public entry points are named ``check_*`` (renamed from the
 # former ``test_*`` names, which pytest tried to collect as test functions).
-from cme_toolkit import (
+from crn_toolkit import (
     check_ergodicity,
     check_interval_ergodicity,
     check_robust_ergodicity,
     check_sign_ergodicity,
     check_structural_ergodicity,
 )
-from cme_toolkit.foster_lyapunov import (
+from crn_toolkit.foster_lyapunov import (
     characteristic_coefficients,
     is_sign_stable,
 )
-from cme_toolkit.rlf import _sign_pattern_mask, p_matrix_necessary_condition
+from crn_toolkit.rlf import _sign_pattern_mask, p_matrix_necessary_condition
 
 warnings.filterwarnings("ignore")
 
@@ -361,7 +361,7 @@ def test_construct_pwl_rlf_lp_rejects_convex():
 def test_iterative_construction_is_verified_before_claiming_existence():
     """``exists=True`` from the iterative method must be backed by
     :func:`verify_rlf`, not by termination alone."""
-    from cme_toolkit.rlf import construct_pwl_rlf_iterative, verify_rlf
+    from crn_toolkit.rlf import construct_pwl_rlf_iterative, verify_rlf
 
     net = ReactionNetwork(species=["A", "B", "AB"])
     net.add_mass_action(reactants={"A": 1, "B": 1}, products={"AB": 1},

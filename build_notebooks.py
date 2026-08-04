@@ -1,4 +1,4 @@
-"""Build the four example notebooks for cme_toolkit.
+"""Build the four example notebooks for crn_toolkit.
 
 Writes .ipynb files under notebooks/, executes each one in place so that
 plots and numerical outputs are embedded in the saved file.
@@ -52,7 +52,7 @@ Gupta et al. (2017) and compare against the analytical Poisson.
 import matplotlib.pyplot as plt
 import numpy as np
 
-from cme_toolkit import ReactionNetwork, solve_sfsp
+from crn_toolkit import ReactionNetwork, solve_sfsp
 
 plt.rcParams["figure.figsize"] = (8, 4.5)
 plt.rcParams["axes.spines.top"] = False
@@ -145,7 +145,7 @@ in $P$, so the truncation $180 \times 2400$ is comfortably wide.
     code("""import matplotlib.pyplot as plt
 import numpy as np
 
-from cme_toolkit import ReactionNetwork, marginals, solve_sfsp
+from crn_toolkit import ReactionNetwork, marginals, solve_sfsp
 
 plt.rcParams["figure.figsize"] = (8, 4.5)
 """),
@@ -266,7 +266,7 @@ not the tensor operator.
     code("""import matplotlib.pyplot as plt
 import numpy as np
 
-from cme_toolkit import ReactionNetwork, marginals, solve_sfsp
+from crn_toolkit import ReactionNetwork, marginals, solve_sfsp
 """),
     md("""## Define the network"""),
     code("""a1, a2 = 200.0, 150.0
@@ -409,7 +409,7 @@ agree to machine precision.
     code("""import matplotlib.pyplot as plt
 import numpy as np
 
-from cme_toolkit import ReactionNetwork, solve_fsp, solve_fsp_tensor
+from crn_toolkit import ReactionNetwork, solve_fsp, solve_fsp_tensor
 """),
     md("""## Define the network"""),
     code("""k1f, k1r, k1c = 0.5, 0.5, 0.1

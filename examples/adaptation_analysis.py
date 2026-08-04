@@ -17,7 +17,7 @@ Walks through three canonical networks:
      is `F(x) = (1/theta_2) * (X2 - X3)`, recovered from the
      stoichiometric matrix by solving `q^T S = (kappa, -1, 0, ..., 0)`.
 """
-from cme_toolkit import ReactionNetwork, analyze_adaptation
+from crn_toolkit import ReactionNetwork, analyze_adaptation
 
 
 def birth_death():

@@ -26,7 +26,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-from cme_toolkit import (
+from crn_toolkit import (
     ReactionNetwork, deficiency_report, plot_reaction_graph,
 )
 from pathlib import Path

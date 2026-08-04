@@ -12,17 +12,17 @@ import warnings
 import numpy as np
 import pytest
 
-from cme_toolkit import ReactionNetwork
-from cme_toolkit.crn_structure import crn_structure
-from cme_toolkit.crn_properties import (
+from crn_toolkit import ReactionNetwork
+from crn_toolkit.crn_structure import crn_structure
+from crn_toolkit.crn_properties import (
     deficiency_report, is_complex_balanced, is_detailed_balanced,
     is_endotactic, is_strongly_endotactic, plot_reaction_graph,
 )
-from cme_toolkit.acr import construct_acr_integrator, find_positive_steady_state
+from crn_toolkit.acr import construct_acr_integrator, find_positive_steady_state
 # Imported under short local aliases: these library entry points are named
 # ``check_*`` (renamed from the former ``test_*`` names).
-from cme_toolkit.acr import check_kms_structural_acr as kms_structural_acr
-from cme_toolkit.acr import check_shinar_feinberg_acr as shinar_feinberg_acr
+from crn_toolkit.acr import check_kms_structural_acr as kms_structural_acr
+from crn_toolkit.acr import check_shinar_feinberg_acr as shinar_feinberg_acr
 
 
 # ---------------------------------------------------------------------------
@@ -246,7 +246,7 @@ def test_bug2_complex_balanced_positives_still_certified():
     # Deficiency 0 + weakly reversible: Horn-Jackson guarantees it.
     assert is_complex_balanced(birth_death()) is True
     # And the certificate really is Psi(c) for a positive c.
-    from cme_toolkit.crn_properties import (complex_balance_certificate,
+    from crn_toolkit.crn_properties import (complex_balance_certificate,
                                             complex_balance_equilibrium,
                                             _kinetic_matrix)
     net = birth_death()

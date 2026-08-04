@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to `cme_toolkit` will be documented in this file.
+All notable changes to `crn_toolkit` will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
@@ -55,7 +55,7 @@ history for specifics.
   pytest to collect them as test functions in any project importing them.
   The former names remain available as deprecated aliases that emit a
   `DeprecationWarning` and will be removed in a future release.
-- **Lazy top-level import.** `import cme_toolkit` is now near-instant: the
+- **Lazy top-level import.** `import crn_toolkit` is now near-instant: the
   package exposes its public API lazily (PEP 562) instead of eagerly
   importing every submodule, so heavy optional dependencies (`cvxpy`,
   `libsbml`) and `sympy` are pulled in only on first use of the tool that
@@ -84,12 +84,12 @@ history for specifics.
   certificates), with the deterministic reaction-rate-equation tools
   called out as independent of the CME. The manual was expanded into a
   standalone, arXiv-style reference document with Corentin Briat as
-  author. Repository URLs corrected to `github.com/cbriat/SRNTools`.
+  author. Repository URLs corrected to `github.com/cbriat/CRNToolkit`.
 
 ### Added: packaging and infrastructure
 
-- **Catchable exception hierarchy** (`cme_toolkit.exceptions`). A single
-  base class `CMEToolkitError` with the subclasses `NetworkError`
+- **Catchable exception hierarchy** (`crn_toolkit.exceptions`). A single
+  base class `CRNToolkitError` with the subclasses `NetworkError`
   (invalid network / reaction / species / rate), `StateSpaceError`
   (invalid truncation or indexing), `TruncationError` (an FSP / sFSP
   truncation was exhausted before the tolerance was met),
@@ -98,7 +98,7 @@ history for specifics.
   is re-exported from the top-level package. It is backward compatible:
   each subclass *also* derives from the builtin exception the code used to
   raise, so existing `except` clauses keep working while new code can
-  guard an entire computation with a single `except CMEToolkitError`.
+  guard an entire computation with a single `except CRNToolkitError`.
   `NetworkError` and `StateSpaceError` are also `ValueError`s,
   `TruncationError` and `ConvergenceError` are also `RuntimeError`s, and
   `DependencyError` is also an `ImportError`.
@@ -108,7 +108,7 @@ history for specifics.
 
 ### Added: structural stability and dual networks (BDC)
 
-- **BDC decomposition** module (`cme_toolkit.bdc`) implementing the
+- **BDC decomposition** module (`crn_toolkit.bdc`) implementing the
   Blanchini-Giordano structural Jacobian factorisation
   $J(x) = B D(x) C$ where $B = \Gamma$ is the stoichiometry matrix,
   $C = \nu_{in}^T$ is the reactant matrix transposed, and
@@ -228,7 +228,7 @@ history for specifics.
 
 ### Added
 
-- `cme_toolkit.buffering` module implementing the kinetics-independent
+- `crn_toolkit.buffering` module implementing the kinetics-independent
   topological RPA tests of Hirono, Gupta and Khammash (2025, *PRX
   Life* 3:013017) and Hong, Moon, Hirono and Kim (2025, *iScience*
   28:112394). These methods identify subnetworks where parameter
@@ -316,7 +316,7 @@ buffered but do not yield setpoint formulas.
 
 ### Added
 
-- `cme_toolkit.araujo_liotta` module implementing the Grobner-basis
+- `crn_toolkit.araujo_liotta` module implementing the Grobner-basis
   RPA polynomial extraction of Araujo and Liotta (2023,
   *Nat. Commun.* 14:2251). This is the most general algorithmic RPA
   test currently known: it handles mass-action networks of arbitrary
@@ -373,7 +373,7 @@ buffered but do not yield setpoint formulas.
 
 ### Added
 
-- `cme_toolkit.crn_properties` module surfacing the standard CRNT
+- `crn_toolkit.crn_properties` module surfacing the standard CRNT
   predicates as individual callable tests plus a unified
   `deficiency_report` audit:
   - `is_weakly_reversible(net)`: every linkage class is a single SCC.
@@ -466,7 +466,7 @@ buffered but do not yield setpoint formulas.
 
 ### Added
 
-- `cme_toolkit.crn_structure` module implementing the standard chemical
+- `crn_toolkit.crn_structure` module implementing the standard chemical
   reaction network structure analysis (Feinberg 2019, *Foundations of
   Chemical Reaction Network Theory*): complex enumeration, linkage
   classes via weakly connected components, strong-linkage classes via
@@ -474,7 +474,7 @@ buffered but do not yield setpoint formulas.
   `delta = n - ell - s`, and the Deficiency Zero / One Theorem
   verdicts on positive-equilibrium existence and uniqueness. Returns a
   `CRNStructure` dataclass with a self-explanatory `.summary()`.
-- `cme_toolkit.acr` module implementing Absolute Concentration
+- `crn_toolkit.acr` module implementing Absolute Concentration
   Robustness (ACR) detection:
   - `test_shinar_feinberg_acr` (Shinar & Feinberg 2010, Science 327):
     for deficiency-1 networks admitting a positive steady state,
@@ -492,7 +492,7 @@ buffered but do not yield setpoint formulas.
     `phi(x) = <b, x>` for an ACR species, where `b` is the preimage of
     `e_j - e_i` under the kinetic matrix `Y A_kappa`. Reports the ACR
     value `q` symbolically in terms of the rate constants.
-- `cme_toolkit.rpa` module implementing maximal Robust Perfect
+- `crn_toolkit.rpa` module implementing maximal Robust Perfect
   Adaptation (Gupta-Khammash 2022, PNAS 119(43)):
   - `test_rpa` with `setting="deterministic"` or `"stochastic"` applies
     conditions (7) or (12) of the paper together with the universal
@@ -509,7 +509,7 @@ buffered but do not yield setpoint formulas.
     stochastic case `F(x) = (1/theta_2) * <q, x>`, in the deterministic
     case the monomial-weighted generalisation
     `F(x) = (1/theta_2) sum_i q_i integral 1/m_1(x) dx_i`.
-- `cme_toolkit.adaptation.analyze_adaptation` unified entry point:
+- `crn_toolkit.adaptation.analyze_adaptation` unified entry point:
   runs the deficiency -> ACR -> RPA cascade and returns the strongest
   non-trivial property with the appropriate integrator. Demotes
   trivial maxRPA below ACR so vacuous properties do not crowd out
@@ -537,9 +537,9 @@ buffered but do not yield setpoint formulas.
 
 ### Added
 
-- `cme_toolkit.sbml` module providing SBML Level 3 import and export
+- `crn_toolkit.sbml` module providing SBML Level 3 import and export
   via the reference `libsbml` library (optional dependency, install
-  with `pip install cme_toolkit[sbml]`):
+  with `pip install crn_toolkit[sbml]`):
   - `read_sbml(path)` / `from_sbml_string(xml)`: parse an SBML
     document into a `ReactionNetwork`. Mass-action kinetic laws of the
     form `c * prod_i X_i^{nu_i}` are detected automatically by SymPy
@@ -591,7 +591,7 @@ buffered but do not yield setpoint formulas.
   distribution at each `t_k` is exact (no grid snapping). Returns a new
   `FSPTimeseriesResult` dataclass with `times`, `P` of shape
   `(n_times, N)`, per-time `leaked` mass, and the truncation metadata.
-- `cme_toolkit.visualization` module with two reusable plotters:
+- `crn_toolkit.visualization` module with two reusable plotters:
   - `plot_distribution_waterfall`: a 3D waterfall plot of 1D
     distributions over time on `(x, t, p)` axes. Accepts either
     pre-marginalised arrays or full FSP joint vectors plus a
@@ -621,7 +621,7 @@ buffered but do not yield setpoint formulas.
 
 ### Added
 
-- `cme_toolkit.irreducibility` module implementing the Gupta-Khammash
+- `crn_toolkit.irreducibility` module implementing the Gupta-Khammash
   (2015) framework for finding irreducible state-spaces:
   `find_absorbing_states`, `is_birth_exhaustive`, `is_death_exhaustive`,
   `conservation_laws`, `bounded_species`, and the top-level
@@ -629,7 +629,7 @@ buffered but do not yield setpoint formulas.
   exhaustivity plus the Hermite-normal-form lattice condition) and
   reports whether the non-negative orthant is the unique irreducible
   state-space.
-- `cme_toolkit.foster_lyapunov` module implementing the Gupta-Briat-
+- `crn_toolkit.foster_lyapunov` module implementing the Gupta-Briat-
   Khammash (2014) linear Foster-Lyapunov ergodicity tests:
   `characteristic_matrix` (the affine/quadratic decomposition
   `A V(x) = x^T A v + b^T v` for unimolecular networks, with the
@@ -643,14 +643,14 @@ buffered but do not yield setpoint formulas.
   `test_interval_ergodicity` (Hurwitz `A^+`), `test_robust_ergodicity`
   (worst-vertex over a parameter box), `test_sign_ergodicity`, and
   `test_structural_ergodicity`, plus `sign_pattern_matrix`.
-- `cme_toolkit.deterministic` module for deterministic reaction networks:
+- `crn_toolkit.deterministic` module for deterministic reaction networks:
   `simulate_deterministic` (reaction-rate-equation integration with
   continuous mass-action kinetics), `steady_states` (stoichiometry-
   projected damped Newton from multiple starts), analytic `jacobian`,
   `local_stability` (Jacobian spectrum on the stoichiometric subspace),
   and `lyapunov_stability` (quadratic certificate via the continuous
   Lyapunov equation). Recovers Schlogl bistability.
-- `cme_toolkit.rlf` module implementing the Al-Radhawi-Angeli-Sontag
+- `crn_toolkit.rlf` module implementing the Al-Radhawi-Angeli-Sontag
   (2020) Robust Lyapunov Function framework: `rank_one_extremals`
   (the `Q_l = e_j gamma_i^T` reaction-reactant extremals),
   `construct_pwl_rlf_iterative` (the Theorem 3 iterative convex
@@ -658,7 +658,7 @@ buffered but do not yield setpoint formulas.
   LP/sampling check), `is_M_network`/`maxmin_rlf` (Theorem 4 graphical
   Max-Min characterisation), and `analyze_rlf` reporting structural
   attractivity.
-- `cme_toolkit._convex` internal convex-optimization backend with three
+- `crn_toolkit._convex` internal convex-optimization backend with three
   tiers: cvxpy (true SDP and copositive programs), a scipy eigenvalue
   cutting-plane SDP fallback, and an LP-only tier
   (`scipy.optimize.linprog`). Selected automatically and degrades
@@ -687,7 +687,7 @@ buffered but do not yield setpoint formulas.
 
 ### Added
 
-- `cme_toolkit.ssa` module with six stochastic simulation algorithms:
+- `crn_toolkit.ssa` module with six stochastic simulation algorithms:
   Gillespie's `direct_method`, `first_reaction_method`, the Gibson-Bruck
   `next_reaction_method` with indexed dependency graph, Anderson's
   `modified_next_reaction` for time-varying propensities (internal-time
@@ -698,12 +698,12 @@ buffered but do not yield setpoint formulas.
 - `Trajectory` and `TrajectoryEnsemble` result containers with mean,
   variance, std and quantile reductions, plus left-continuous resampling
   to a fixed time grid.
-- `cme_toolkit.moments` module with symbolic derivation (via `sympy`) of
+- `crn_toolkit.moments` module with symbolic derivation (via `sympy`) of
   the truncated raw-moment ODE system and five closure rules:
   `mean_field`, `normal`, `lognormal`, `poisson`, and
   `derivative_matching` (Singh-Hespanha 2007). Integrated with
   `scipy.integrate.solve_ivp`.
-- `cme_toolkit.phasetype` module with a `PhaseType` class
+- `crn_toolkit.phasetype` module with a `PhaseType` class
   (PDF, CDF, raw moments via `(-H)^{-k}`, CTMC-based sampling),
   named constructors (`exponential`, `erlang`, `hyperexponential`,
   `hyper_erlang`, `coxian`), `PhaseType.from_moments` for two-moment
@@ -736,7 +736,7 @@ buffered but do not yield setpoint formulas.
 
 ### Changed
 
-- `cme_toolkit.__version__` bumped to `0.2.0`.
+- `crn_toolkit.__version__` bumped to `0.2.0`.
 - Manual `\date` bumped to `Version 0.2.0`; abstract and introduction
   updated to reflect the new modules.
 

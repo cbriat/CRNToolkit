@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 message: "If you use this software, please cite it as below."
-title: "cme_toolkit: analysis and simulation tools for chemical reaction networks"
+title: "crn_toolkit: analysis and simulation tools for chemical reaction networks"
 abstract: >-
   A Python toolkit for the analysis and simulation of (bio)chemical reaction
   networks across complementary regimes. It covers stochastic analysis of the
@@ -21,11 +21,11 @@ authors:
   - family-names: Briat
     given-names: Corentin
     email: corentin.briat@protonmail.com
-repository-code: "https://github.com/cbriat/SRNTools"
-url: "https://github.com/cbriat/SRNTools"
+repository-code: "https://github.com/cbriat/CRNToolkit"
+url: "https://github.com/cbriat/CRNToolkit"
 license: MIT
 version: 0.10.0
-date-released: "2026-06-14"
+date-released: "2026-08-04"
 keywords:
   - chemical master equation
   - finite state projection

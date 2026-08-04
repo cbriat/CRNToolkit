@@ -7,7 +7,7 @@ import matplotlib
 matplotlib.use("Agg")
 import numpy as np
 
-from cme_toolkit import (
+from crn_toolkit import (
     ReactionNetwork,
     deficiency_report, plot_reaction_graph,
     is_complex_balanced, is_consistent, is_detailed_balanced,
@@ -149,8 +149,8 @@ def test_complex_balance_certificate():
     check(psi is not None and np.all(psi > 0),
           "birth-death has a positive vector in ker(A_kappa)")
     # Verify A_kappa @ psi == 0.
-    from cme_toolkit.crn_properties import _kinetic_matrix
-    from cme_toolkit.crn_structure import crn_structure
+    from crn_toolkit.crn_properties import _kinetic_matrix
+    from crn_toolkit.crn_structure import crn_structure
     A_k = _kinetic_matrix(birth_death(), crn_structure(birth_death()))
     check(np.allclose(A_k @ psi, 0.0, atol=1e-7),
           "A_kappa @ psi = 0 for the certificate")

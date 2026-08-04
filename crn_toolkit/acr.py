@@ -326,7 +326,7 @@ def check_kms_structural_acr(network: ReactionNetwork) -> ACRResult:
     steady-state ideals and contains no such graph-plus-conservation
     rule; the criterion was not taken from that paper or any other.
 
-    The name is retained (it is re-exported from ``cme_toolkit``) so that
+    The name is retained (it is re-exported from ``crn_toolkit``) so that
     existing imports keep working, but the test is now inert: it emits a
     ``DeprecationWarning`` and never certifies ACR. Use
     :func:`check_shinar_feinberg_acr` instead.

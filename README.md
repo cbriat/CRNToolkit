@@ -1,7 +1,7 @@
-# cme_toolkit
+# crn_toolkit
 
-[![tests](https://github.com/cbriat/SRNTools/actions/workflows/tests.yml/badge.svg)](https://github.com/cbriat/SRNTools/actions/workflows/tests.yml)
-[![manual](https://github.com/cbriat/SRNTools/actions/workflows/build-manual.yml/badge.svg)](https://github.com/cbriat/SRNTools/actions/workflows/build-manual.yml)
+[![tests](https://github.com/cbriat/CRNToolkit/actions/workflows/tests.yml/badge.svg)](https://github.com/cbriat/CRNToolkit/actions/workflows/tests.yml)
+[![manual](https://github.com/cbriat/CRNToolkit/actions/workflows/build-manual.yml/badge.svg)](https://github.com/cbriat/CRNToolkit/actions/workflows/build-manual.yml)
 [![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
@@ -23,12 +23,12 @@ description of its scope.
 
 ## What it does
 
-Given a reaction network, `cme_toolkit` provides the following pillars.
+Given a reaction network, `crn_toolkit` provides the following pillars.
 
 ### Stochastic / CME analysis
 
 Direct numerical solution of the CME by Finite State Projection
-(`cme_toolkit.fsp`, `sfsp`, `tensor`):
+(`crn_toolkit.fsp`, `sfsp`, `tensor`):
 
 * `solve_fsp` integrates `dp/dt = A p` to a given target time with the
   Munsky-Khammash error bound certified by the absorbing-state mass.
@@ -40,7 +40,7 @@ Direct numerical solution of the CME by Finite State Projection
 
 ### Stochastic simulation (SSA)
 
-Sample-path simulation via the Gillespie family (`cme_toolkit.ssa`):
+Sample-path simulation via the Gillespie family (`crn_toolkit.ssa`):
 
 * `direct_method`, `first_reaction_method`, and the Gibson-Bruck
   `next_reaction_method` for time-homogeneous networks.
@@ -52,11 +52,11 @@ Sample-path simulation via the Gillespie family (`cme_toolkit.ssa`):
 
 ### Moment closure and phase-type delays
 
-* **Moment closure** (`cme_toolkit.moments`): symbolic derivation (via
+* **Moment closure** (`crn_toolkit.moments`): symbolic derivation (via
   `sympy`) of the raw-moment ODE hierarchy up to a chosen order, closed
   with `mean_field`, `normal`, `lognormal`, `poisson`, or
   `derivative_matching`, and integrated with `scipy.integrate.solve_ivp`.
-* **Phase-type distributions** (`cme_toolkit.phasetype`): the `PhaseType`
+* **Phase-type distributions** (`crn_toolkit.phasetype`): the `PhaseType`
   class with named constructors (`exponential`, `erlang`,
   `hyperexponential`, `hyper_erlang`, `coxian`), `from_moments` for
   two-moment matching, and `fit_em` for EM-based hyper-Erlang fitting from
@@ -68,7 +68,7 @@ Sample-path simulation via the Gillespie family (`cme_toolkit.ssa`):
 
 ### Deterministic analysis
 
-`cme_toolkit.deterministic` operates on the **reaction-rate equation
+`crn_toolkit.deterministic` operates on the **reaction-rate equation
 (RRE) / mean-field description** of the network and is **independent of the
 CME**: it never builds or solves the master equation. It provides
 reaction-rate-equation integration (`simulate_deterministic`), multistart
@@ -82,17 +82,17 @@ instance, Schlogl bistability.
 
 Topology- and (mostly) kinetics-independent structural properties:
 
-* **CRN structure** (`cme_toolkit.crn_structure`): complexes, linkage
+* **CRN structure** (`crn_toolkit.crn_structure`): complexes, linkage
   classes, strong-linkage classes, deficiency, and the Feinberg Deficiency
   Zero / One Theorem verdicts.
-* **Structural and algebraic predicates** (`cme_toolkit.crn_properties`):
+* **Structural and algebraic predicates** (`crn_toolkit.crn_properties`):
   `is_weakly_reversible`, `is_reversible`, `is_consistent`,
   `is_complex_balanced` (Horn-Jackson + algebraic), `is_detailed_balanced`
   (Wegscheider conditions on each fundamental cycle, with violation
   reporting), and `is_endotactic` / `is_strongly_endotactic`
   (Gopalkrishnan-Miller-Shiu 2014), plus the unified `deficiency_report`
   audit and a `plot_reaction_graph` visualization.
-* **Adaptation, ACR and RPA** (`cme_toolkit.acr`, `rpa`, `adaptation`,
+* **Adaptation, ACR and RPA** (`crn_toolkit.acr`, `rpa`, `adaptation`,
   `araujo_liotta`, `buffering`): ACR detection via the Shinar-Feinberg
   (2010) theorem and a Karp-Millan-Salaria-Shiu structural extension, with
   the Cappelletti-Gupta-Khammash (2020) linear integrator construction;
@@ -110,13 +110,13 @@ Topology- and (mostly) kinetics-independent structural properties:
 
 Certificates for the long-term behaviour of the network:
 
-* **Foster-Lyapunov ergodicity** (`cme_toolkit.foster_lyapunov`): the
+* **Foster-Lyapunov ergodicity** (`crn_toolkit.foster_lyapunov`): the
   Gupta-Briat-Khammash (2014) linear-Lyapunov tests with LP (`A v < 0` and
   the `N_q` cone), SDP (`M(v) <= 0`), and copositive (SDP + nonnegative)
   certificates, plus interval / robust / sign / structural variants from
   Briat-Khammash (2021). Reports the first-moment bound `c1/c2` and the
   ergodicity decay rate.
-* **Robust Lyapunov Functions** (`cme_toolkit.rlf`): the
+* **Robust Lyapunov Functions** (`crn_toolkit.rlf`): the
   Al-Radhawi-Angeli-Sontag (2020) LEARN framework certifying structural
   attractivity via rank-one extremals, the iterative convex
   piecewise-linear RLF construction (Theorem 3), the LP-based construction
@@ -124,13 +124,13 @@ Certificates for the long-term behaviour of the network:
   (Theorem 4), strict and structural verification (`verify_rlf`,
   `verify_rlf_structural`), and the P-matrix necessary condition via
   symbolic principal-minor expansion.
-* **BDC structural stability and dual networks** (`cme_toolkit.bdc`): the
+* **BDC structural stability and dual networks** (`crn_toolkit.bdc`): the
   Blanchini-Giordano (Automatica 2014, 2017) structural Jacobian
   factorisation `J(x) = B D(x) C` and structural Hurwitz test, plus the
   dual-network construction of Blanchini-Giordano (IEEE L-CSS 2022). The
   test is kinetics-independent: it applies to mass-action,
   Michaelis-Menten, Hill, and any monotone propensities.
-* **Irreducibility** (`cme_toolkit.irreducibility`): the Gupta-Khammash
+* **Irreducibility** (`crn_toolkit.irreducibility`): the Gupta-Khammash
   (2018) test for whether the non-negative orthant is the unique
   irreducible state space, via absorbing-state detection, birth/death
   cascades, the Hermite-normal-form lattice condition (Theorem 4.6), and
@@ -138,12 +138,12 @@ Certificates for the long-term behaviour of the network:
 
 ### Supporting tools
 
-* **Visualization** (`cme_toolkit.visualization`): a 3D waterfall plot for
+* **Visualization** (`crn_toolkit.visualization`): a 3D waterfall plot for
   distributions over time `p(x; t)` (paired with `solve_fsp_timeseries`,
   which evaluates the CME at every requested time point exactly), and a 2D
   heatmap of a joint distribution with the two marginals drawn on the top
   and right.
-* **SBML I/O** (`cme_toolkit.sbml`): read and write SBML Level 3 documents
+* **SBML I/O** (`crn_toolkit.sbml`): read and write SBML Level 3 documents
   via libsbml. Mass-action kinetic laws are detected and round-tripped
   exactly; other rate laws (Hill, Michaelis-Menten, arbitrary MathML) are
   imported as custom propensities. Optional extra `[sbml]`.
@@ -156,8 +156,8 @@ A user manual covering theory, API, and worked examples is in
 ## Installation
 
 ```bash
-git clone https://github.com/cbriat/SRNTools.git
-cd SRNTools
+git clone https://github.com/cbriat/CRNToolkit.git
+cd CRNToolkit
 pip install -e .
 ```
 
@@ -174,7 +174,7 @@ pip install -e ".[sbml]"            # python-libsbml for SBML I/O
 pip install -e ".[notebook]"        # jupyter stack
 ```
 
-Importing the package is cheap: `import cme_toolkit` loads lazily (PEP 562),
+Importing the package is cheap: `import crn_toolkit` loads lazily (PEP 562),
 so the heavy optional dependencies (`cvxpy`, `libsbml`) and even `sympy` are
 pulled in only the first time you use a tool that needs them, not at import
 time.
@@ -184,7 +184,7 @@ time.
 A birth-death process `0 -> X -> 0` with birth rate 8 and death rate 1:
 
 ```python
-from cme_toolkit import ReactionNetwork, solve_sfsp
+from crn_toolkit import ReactionNetwork, solve_sfsp
 import numpy as np
 
 net = ReactionNetwork(species=["X"])
@@ -209,7 +209,7 @@ The stationary distribution matches Poisson(8) within machine precision.
 The same network with each of the sample-path and approximation toolchains:
 
 ```python
-from cme_toolkit import (
+from crn_toolkit import (
     PhaseType, augment_with_phase_delays,
     direct_method, delay_ssa, modified_next_reaction,
     solve_moments,
@@ -261,7 +261,7 @@ of its equilibrium; the second asks a purely structural (topology-only)
 question:
 
 ```python
-from cme_toolkit import (
+from crn_toolkit import (
     ReactionNetwork, steady_states, lyapunov_stability,
     crn_structure, check_acr,
 )
@@ -358,11 +358,11 @@ matrix is never materialised.
 ## Error handling
 
 Every exception the toolkit raises derives from a single catchable base,
-`CMEToolkitError`, so an entire computation can be guarded with one
+`CRNToolkitError`, so an entire computation can be guarded with one
 `except` clause:
 
 ```python
-from cme_toolkit import ReactionNetwork, solve_fsp, CMEToolkitError
+from crn_toolkit import ReactionNetwork, solve_fsp, CRNToolkitError
 import numpy as np
 
 net = ReactionNetwork(species=["X"])
@@ -373,7 +373,7 @@ try:
     solve_fsp(net, initial_state=np.array([0]), t_final=5.0,
               tolerance=1e-12, initial_shape=(3,), max_shape=(4,),
               max_iterations=1)
-except CMEToolkitError as exc:
+except CRNToolkitError as exc:
     print("solver failed:", exc)
 ```
 
@@ -393,7 +393,7 @@ type it used to be, so pre-existing `except` clauses keep working.
 `NetworkError` and `StateSpaceError` are also `ValueError`s,
 `TruncationError` and `ConvergenceError` are also `RuntimeError`s, and
 `DependencyError` is also an `ImportError`. The truncation failure above can
-therefore be caught as `TruncationError`, as `CMEToolkitError`, or as
+therefore be caught as `TruncationError`, as `CRNToolkitError`, or as
 `RuntimeError`.
 
 ## Design notes
@@ -409,8 +409,8 @@ in a future release; new code should use the `check_*` names.
 ## Repository layout
 
 ```
-cme_toolkit/
-  cme_toolkit/        package source
+crn_toolkit/
+  crn_toolkit/        package source
     network.py        reaction network and propensity factorisation
     statespace.py     rectangular and trapezoidal truncations
     operator.py       sparse generator construction
@@ -435,7 +435,7 @@ cme_toolkit/
     irreducibility.py irreducible state-space analysis (Gupta-Khammash)
     visualization.py  3D waterfall + joint heatmap with marginals
     sbml.py           SBML Level 3 import / export (libsbml)
-    exceptions.py     catchable CMEToolkitError exception hierarchy
+    exceptions.py     catchable CRNToolkitError exception hierarchy
     _convex.py        LP / SDP / copositive backend abstraction
   docs/
     manual.tex        LaTeX user manual
@@ -456,7 +456,7 @@ cme_toolkit/
     test_rlf_lp.py    LP-based RLF construction (LEARN Method #3)
     test_ergodicity_hierarchy.py  LP / nq / SDP / copositive certificates
     test_robust_structural.py  Briat-Khammash robustness, BDC, dual networks
-    test_exceptions.py  the CMEToolkitError hierarchy
+    test_exceptions.py  the CRNToolkitError hierarchy
   .github/workflows/  CI configuration
 ```
 
@@ -473,7 +473,7 @@ pytest tests/
 To reproduce the coverage report that CI publishes:
 
 ```bash
-pytest tests/ --cov=cme_toolkit --cov-report=term-missing
+pytest tests/ --cov=crn_toolkit --cov-report=term-missing
 ```
 
 Every test module is also runnable on its own as a script (each has a

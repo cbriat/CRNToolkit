@@ -4,7 +4,7 @@ Run with:  python3 tests/test_adaptation.py
 """
 import numpy as np
 
-from cme_toolkit import (
+from crn_toolkit import (
     ReactionNetwork,
     crn_structure, analyze_adaptation,
     check_acr, check_shinar_feinberg_acr, check_kms_structural_acr,

@@ -9,8 +9,8 @@ against a regression is explicit.
 import numpy as np
 import pytest
 
-from cme_toolkit.network import ReactionNetwork
-from cme_toolkit.moments import (
+from crn_toolkit.network import ReactionNetwork
+from crn_toolkit.moments import (
     MomentSystem,
     solve_moments,
     _bell_polynomial,
@@ -19,8 +19,8 @@ from cme_toolkit.moments import (
     _joint_cumulants,
     _normal_raw_moment,
 )
-from cme_toolkit.phasetype import PhaseType, augment_with_phase_delays
-from cme_toolkit.ssa import (
+from crn_toolkit.phasetype import PhaseType, augment_with_phase_delays
+from crn_toolkit.ssa import (
     _dependency_graph,
     delay_ssa,
     direct_method,
@@ -387,7 +387,7 @@ def test_derivative_matching_exact_on_lognormal():
     """The closure is by construction exact for lognormal moments."""
     m, s = 0.3, 0.7
     mu = [np.exp(k * m + 0.5 * k ** 2 * s ** 2) for k in range(1, 5)]
-    from cme_toolkit.moments import _derivative_matching_raw_moment
+    from crn_toolkit.moments import _derivative_matching_raw_moment
 
     index_of = {(1,): 0, (2,): 1, (3,): 2}
     vec = np.array(mu[:3])

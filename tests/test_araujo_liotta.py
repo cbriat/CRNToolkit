@@ -4,7 +4,7 @@ Run with:  python3 tests/test_araujo_liotta.py
 """
 import numpy as np
 
-from cme_toolkit import (
+from crn_toolkit import (
     ReactionNetwork,
     compute_rpa_polynomial, scan_rpa_species, rre_symbolic,
     crn_structure, simulate_deterministic,

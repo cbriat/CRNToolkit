@@ -5,7 +5,7 @@ Run with:  python3 tests/test_buffering.py
 """
 import numpy as np
 
-from cme_toolkit import (
+from crn_toolkit import (
     ReactionNetwork,
     compute_influence_index, compute_flux_influence_index,
     is_output_complete, is_buffering_structure,

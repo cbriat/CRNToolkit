@@ -3,7 +3,7 @@ requires = ["setuptools>=61.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "cme_toolkit"
+name = "crn_toolkit"
 version = "0.10.0"
 description = "Finite State Projection, SSA, moment closure, phase-type, structural and adaptation analysis tools, and SBML I/O for the Chemical Master Equation."
 readme = "README.md"
@@ -67,10 +67,10 @@ notebook = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/cbriat/SRNTools"
-Documentation = "https://github.com/cbriat/SRNTools/blob/main/docs/manual.pdf"
-Repository = "https://github.com/cbriat/SRNTools"
-Issues = "https://github.com/cbriat/SRNTools/issues"
+Homepage = "https://github.com/cbriat/CRNToolkit"
+Documentation = "https://github.com/cbriat/CRNToolkit/blob/main/docs/manual.pdf"
+Repository = "https://github.com/cbriat/CRNToolkit"
+Issues = "https://github.com/cbriat/CRNToolkit/issues"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -92,5 +92,5 @@ python_functions = ["test_*"]
 # functions that are imported rather than defined in their test module.
 
 [tool.setuptools.packages.find]
-include = ["cme_toolkit*"]
+include = ["crn_toolkit*"]
 exclude = ["tests*", "examples*", "notebooks*", "docs*"]

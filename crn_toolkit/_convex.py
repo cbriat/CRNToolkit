@@ -54,10 +54,10 @@ class BackendUnavailable(DependencyError, RuntimeError):
     """Raised when a requested program type is not supported by the
     selected backend (e.g. an SDP requested with the LP-only backend).
 
-    Inherits from both :class:`~cme_toolkit.exceptions.DependencyError`
+    Inherits from both :class:`~crn_toolkit.exceptions.DependencyError`
     (hence :class:`ImportError`) and :class:`RuntimeError`, so it is
     catchable as any of those and as
-    :class:`~cme_toolkit.exceptions.CMEToolkitError`."""
+    :class:`~crn_toolkit.exceptions.CRNToolkitError`."""
 
 
 def available_backends() -> list[str]:

@@ -11,7 +11,7 @@ Closed-form steady-state means:
 """
 import numpy as np
 
-from cme_toolkit import ReactionNetwork, marginals, solve_sfsp
+from crn_toolkit import ReactionNetwork, marginals, solve_sfsp
 
 
 def main():

@@ -6,21 +6,21 @@ Run with:  python3 tests/test_analysis.py
 """
 import numpy as np
 
-from cme_toolkit import ReactionNetwork
-from cme_toolkit.irreducibility import (
+from crn_toolkit import ReactionNetwork
+from crn_toolkit.irreducibility import (
     analyze_irreducibility, find_absorbing_states, is_birth_exhaustive,
     is_death_exhaustive, bounded_species,
 )
-from cme_toolkit.foster_lyapunov import (
+from crn_toolkit.foster_lyapunov import (
     characteristic_matrix, check_ergodicity, check_robust_ergodicity,
     check_interval_ergodicity, check_sign_ergodicity,
     check_structural_ergodicity,
 )
-from cme_toolkit.deterministic import (
+from crn_toolkit.deterministic import (
     simulate_deterministic, steady_states, local_stability,
     lyapunov_stability, rre_rhs, jacobian,
 )
-from cme_toolkit.rlf import (
+from crn_toolkit.rlf import (
     rank_one_extremals, construct_pwl_rlf_iterative, verify_rlf, analyze_rlf,
 )
 

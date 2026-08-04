@@ -17,7 +17,7 @@ the operator scales as O(R d N) per matvec rather than O(N^2).
 """
 import numpy as np
 
-from cme_toolkit import (
+from crn_toolkit import (
     ReactionNetwork,
     solve_fsp,
     solve_fsp_tensor,

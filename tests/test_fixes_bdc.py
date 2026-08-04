@@ -1,5 +1,5 @@
 """Regression tests for the mathematical-soundness fixes in
-``cme_toolkit.bdc`` and ``cme_toolkit.irreducibility``.
+``crn_toolkit.bdc`` and ``crn_toolkit.irreducibility``.
 
 Each test pins one previously-confirmed bug where the code returned a
 positive certificate for a property it had not verified. The guiding
@@ -11,20 +11,20 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from cme_toolkit import ReactionNetwork
-from cme_toolkit.bdc import (
+from crn_toolkit import ReactionNetwork
+from crn_toolkit.bdc import (
     bdc_decomposition,
     dual_is_structurally_stable,
     dual_network,
     is_structurally_stable_bdc,
     structural_non_singularity,
 )
-from cme_toolkit.irreducibility import (
+from crn_toolkit.irreducibility import (
     _hermite_generates_orthant,
     analyze_irreducibility,
     find_absorbing_states,
 )
-from cme_toolkit.rlf import p_matrix_necessary_condition
+from crn_toolkit.rlf import p_matrix_necessary_condition
 
 
 # ---------------------------------------------------------------------------
@@ -283,7 +283,7 @@ def test_bug5_parity_chain_fails_lattice_condition():
     assert np.allclose(S, np.array([[2.0, -2.0]]))
 
     # The LP relaxation is feasible -- this is exactly the trap.
-    from cme_toolkit._convex import solve_lp
+    from crn_toolkit._convex import solve_lp
     lp = solve_lp(c=None, A_eq=S, b_eq=np.array([-1.0]),
                   bounds=[(0, None)] * 2, backend="lp")
     assert lp.feasible, "the relaxation really is feasible"

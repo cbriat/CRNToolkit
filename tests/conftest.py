@@ -1,4 +1,4 @@
-"""pytest configuration for the ``cme_toolkit`` test suite.
+"""pytest configuration for the ``crn_toolkit`` test suite.
 
 The package's nine public analysis entry points were renamed from ``test_*``
 to ``check_*`` (``check_ergodicity``, ``check_acr``, ``check_rpa``, ...)

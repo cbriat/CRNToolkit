@@ -1,8 +1,8 @@
 """
-Tests for the ``cme_toolkit`` exception hierarchy.
+Tests for the ``crn_toolkit`` exception hierarchy.
 
 Each concrete exception must be catchable BOTH as
-:class:`~cme_toolkit.exceptions.CMEToolkitError` (the new single base) AND
+:class:`~crn_toolkit.exceptions.CRNToolkitError` (the new single base) AND
 as the stock built-in it replaces, so that existing ``except``/
 ``pytest.raises`` code keeps working. The triggers below use real networks
 and solvers, not hand-raised exceptions.
@@ -10,20 +10,20 @@ and solvers, not hand-raised exceptions.
 import numpy as np
 import pytest
 
-from cme_toolkit.exceptions import (
-    CMEToolkitError,
+from crn_toolkit.exceptions import (
+    CRNToolkitError,
     ConvergenceError,
     DependencyError,
     NetworkError,
     StateSpaceError,
     TruncationError,
 )
-from cme_toolkit._convex import BackendUnavailable, solve_sdp_feasibility
-from cme_toolkit.fsp import solve_fsp
-from cme_toolkit.network import ReactionNetwork
-from cme_toolkit.sbml import SBMLNotInstalled
-from cme_toolkit.sfsp import solve_sfsp
-from cme_toolkit.statespace import RectangularStateSpace
+from crn_toolkit._convex import BackendUnavailable, solve_sdp_feasibility
+from crn_toolkit.fsp import solve_fsp
+from crn_toolkit.network import ReactionNetwork
+from crn_toolkit.sbml import SBMLNotInstalled
+from crn_toolkit.sfsp import solve_sfsp
+from crn_toolkit.statespace import RectangularStateSpace
 
 
 def _birth_death() -> ReactionNetwork:
@@ -40,22 +40,22 @@ def _birth_death() -> ReactionNetwork:
 
 
 def test_base_classes():
-    assert issubclass(NetworkError, (CMEToolkitError, ValueError))
-    assert issubclass(StateSpaceError, (CMEToolkitError, ValueError))
-    assert issubclass(TruncationError, (CMEToolkitError, RuntimeError))
-    assert issubclass(ConvergenceError, (CMEToolkitError, RuntimeError))
-    assert issubclass(DependencyError, (CMEToolkitError, ImportError))
+    assert issubclass(NetworkError, (CRNToolkitError, ValueError))
+    assert issubclass(StateSpaceError, (CRNToolkitError, ValueError))
+    assert issubclass(TruncationError, (CRNToolkitError, RuntimeError))
+    assert issubclass(ConvergenceError, (CRNToolkitError, RuntimeError))
+    assert issubclass(DependencyError, (CRNToolkitError, ImportError))
 
 
 def test_rehomed_custom_exceptions():
     # SBMLNotInstalled must stay catchable as ImportError.
     assert issubclass(
-        SBMLNotInstalled, (DependencyError, ImportError, CMEToolkitError))
+        SBMLNotInstalled, (DependencyError, ImportError, CRNToolkitError))
     # BackendUnavailable must stay catchable as BOTH ImportError (new) and
     # RuntimeError (its original base).
     assert issubclass(
         BackendUnavailable,
-        (DependencyError, ImportError, RuntimeError, CMEToolkitError))
+        (DependencyError, ImportError, RuntimeError, CRNToolkitError))
 
 
 # ---------------------------------------------------------------------------
@@ -63,14 +63,14 @@ def test_rehomed_custom_exceptions():
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("catch_as", [NetworkError, ValueError, CMEToolkitError])
+@pytest.mark.parametrize("catch_as", [NetworkError, ValueError, CRNToolkitError])
 def test_network_error_bad_species(catch_as):
     # A duplicate species list is an invalid network specification.
     with pytest.raises(catch_as):
         ReactionNetwork(species=["M", "M"])
 
 
-@pytest.mark.parametrize("catch_as", [NetworkError, ValueError, CMEToolkitError])
+@pytest.mark.parametrize("catch_as", [NetworkError, ValueError, CRNToolkitError])
 def test_network_error_bad_rate(catch_as):
     net = ReactionNetwork(species=["M"])
     with pytest.raises(catch_as):
@@ -78,14 +78,14 @@ def test_network_error_bad_rate(catch_as):
 
 
 @pytest.mark.parametrize("catch_as",
-                         [StateSpaceError, ValueError, CMEToolkitError])
+                         [StateSpaceError, ValueError, CRNToolkitError])
 def test_statespace_error_bad_shape(catch_as):
     with pytest.raises(catch_as):
         RectangularStateSpace([0])
 
 
 @pytest.mark.parametrize("catch_as",
-                         [StateSpaceError, ValueError, CMEToolkitError])
+                         [StateSpaceError, ValueError, CRNToolkitError])
 def test_statespace_error_bad_index(catch_as):
     space = RectangularStateSpace([4])
     with pytest.raises(catch_as):
@@ -93,7 +93,7 @@ def test_statespace_error_bad_index(catch_as):
 
 
 @pytest.mark.parametrize("catch_as",
-                         [TruncationError, RuntimeError, CMEToolkitError])
+                         [TruncationError, RuntimeError, CRNToolkitError])
 def test_truncation_error_fsp_exhausted(catch_as):
     net = _birth_death()
     # tolerance=0 can never be met; the capped truncation exhausts.
@@ -106,7 +106,7 @@ def test_truncation_error_fsp_exhausted(catch_as):
 
 
 @pytest.mark.parametrize("catch_as",
-                         [ConvergenceError, RuntimeError, CMEToolkitError])
+                         [ConvergenceError, RuntimeError, CRNToolkitError])
 def test_convergence_error_sfsp(catch_as):
     net = _birth_death()
     # tolerance=0 is unattainable, so the adaptive loop fails to converge.
@@ -121,7 +121,7 @@ def test_convergence_error_sfsp(catch_as):
 @pytest.mark.parametrize(
     "catch_as",
     [BackendUnavailable, DependencyError, ImportError, RuntimeError,
-     CMEToolkitError],
+     CRNToolkitError],
 )
 def test_dependency_error_backend(catch_as):
     # The 'lp' backend cannot handle a semidefinite program.

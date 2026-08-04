@@ -42,8 +42,8 @@ orthant $\mathbb{N}_0^d$ is the unique irreducible state-space of a
 network, using absorbing-state detection, birth/death cascades, the
 Hermite-normal-form lattice condition (Theorem 4.6), and a
 conservation-law analysis."""),
-    code("""from cme_toolkit import ReactionNetwork
-from cme_toolkit.irreducibility import analyze_irreducibility
+    code("""from crn_toolkit import ReactionNetwork
+from crn_toolkit.irreducibility import analyze_irreducibility
 
 bd = ReactionNetwork(species=["X"])
 bd.add_mass_action(products={"X": 1}, rate=8.0)
@@ -77,8 +77,8 @@ $\mathcal{A}V(x)=x^\top A v + b^\top v$, and the chain is exponentially
 ergodic iff $A$ is Hurwitz, i.e. iff there is $v>0$ with $Av<0$
 (Gupta-Briat-Khammash 2014)."""),
     code("""import numpy as np
-from cme_toolkit import ReactionNetwork
-from cme_toolkit.foster_lyapunov import characteristic_matrix, check_ergodicity
+from crn_toolkit import ReactionNetwork
+from crn_toolkit.foster_lyapunov import characteristic_matrix, check_ergodicity
 
 ge = ReactionNetwork(species=["M", "P"])
 ge.add_mass_action(products={"M": 1}, rate=50.0)
@@ -92,7 +92,7 @@ print()
 print(check_ergodicity(ge).summary())"""),
     md(r"""The Briat-Khammash (2021) variants handle uncertain rates:
 sign, structural, interval, and robust ergodicity."""),
-    code("""from cme_toolkit.foster_lyapunov import (
+    code("""from crn_toolkit.foster_lyapunov import (
     check_sign_ergodicity, check_structural_ergodicity, check_robust_ergodicity)
 
 print(check_sign_ergodicity(ge).summary()); print()
@@ -125,8 +125,8 @@ states located, and their stability certified by the Jacobian spectrum
 and a quadratic Lyapunov function. The Schlogl model is bistable."""),
     code("""import numpy as np
 import matplotlib.pyplot as plt
-from cme_toolkit import ReactionNetwork
-from cme_toolkit.deterministic import (
+from crn_toolkit import ReactionNetwork
+from crn_toolkit.deterministic import (
     simulate_deterministic, steady_states, lyapunov_stability, rre_rhs)
 
 ge = ReactionNetwork(species=["M", "P"])
@@ -170,8 +170,8 @@ The Al-Radhawi-Angeli-Sontag (2020) framework certifies that a network
 is *structurally attractive* (no multistability, oscillation, or chaos
 for any monotone kinetics) by constructing a common Lyapunov function
 for the rank-one extremals $Q_\ell = e_{j}\gamma_{i}^\top$."""),
-    code("""from cme_toolkit import ReactionNetwork
-from cme_toolkit.rlf import (
+    code("""from crn_toolkit import ReactionNetwork
+from crn_toolkit.rlf import (
     rank_one_extremals, construct_pwl_rlf_iterative, verify_rlf, analyze_rlf)
 
 net = ReactionNetwork(species=["A", "B"])

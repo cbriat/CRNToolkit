@@ -1,7 +1,7 @@
 """Regression tests for the pre-release audit fixes.
 
-One test per confirmed bug in ``cme_toolkit.sbml``, ``cme_toolkit.network``
-and ``cme_toolkit.visualization``. Plain pytest style.
+One test per confirmed bug in ``crn_toolkit.sbml``, ``crn_toolkit.network``
+and ``crn_toolkit.visualization``. Plain pytest style.
 """
 import os
 import warnings
@@ -14,10 +14,10 @@ import pytest
 
 import libsbml
 
-from cme_toolkit.network import ReactionNetwork
-from cme_toolkit.sbml import (from_sbml_string, to_sbml_string,
+from crn_toolkit.network import ReactionNetwork
+from crn_toolkit.sbml import (from_sbml_string, to_sbml_string,
                               read_sbml, write_sbml)
-from cme_toolkit.visualization import (plot_distribution_waterfall,
+from crn_toolkit.visualization import (plot_distribution_waterfall,
                                        plot_joint_heatmap)
 
 
@@ -567,7 +567,7 @@ def test_bug12_visualization_import_does_not_load_pyplot():
     import subprocess
     import sys
     code = (
-        "import sys; import cme_toolkit.visualization; "
+        "import sys; import crn_toolkit.visualization; "
         "print('matplotlib.pyplot' in sys.modules)"
     )
     out = subprocess.run(
@@ -577,7 +577,7 @@ def test_bug12_visualization_import_does_not_load_pyplot():
     )
     assert out.returncode == 0, out.stderr
     assert out.stdout.strip() == "False", (
-        "importing cme_toolkit.visualization must not import pyplot")
+        "importing crn_toolkit.visualization must not import pyplot")
 
 
 # ===========================================================================
@@ -647,7 +647,7 @@ def test_bug13_valid_construction_still_works():
 
 
 def test_bug14_binomial_helper_is_renamed_and_correct():
-    from cme_toolkit import network as network_mod
+    from crn_toolkit import network as network_mod
     assert not hasattr(network_mod, "_falling_factorial")
     assert network_mod._binomial(10, 2) == pytest.approx(45.0)   # C(10,2)
     assert network_mod._binomial(10, 3) == pytest.approx(120.0)  # C(10,3)

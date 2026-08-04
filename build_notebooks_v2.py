@@ -75,7 +75,7 @@ Methods:
     code("""import time
 import numpy as np
 import matplotlib.pyplot as plt
-from cme_toolkit import (
+from crn_toolkit import (
     ReactionNetwork, direct_method, first_reaction_method,
     next_reaction_method, tau_leap,
 )
@@ -186,7 +186,7 @@ Two SSA generalisations:
 """),
     code("""import numpy as np
 import matplotlib.pyplot as plt
-from cme_toolkit import (
+from crn_toolkit import (
     ReactionNetwork, PhaseType,
     modified_next_reaction, delay_ssa,
 )
@@ -318,7 +318,7 @@ on two networks: a *linear* one where the closure is exact and a
 """),
     code("""import numpy as np
 import matplotlib.pyplot as plt
-from cme_toolkit import ReactionNetwork, solve_moments, direct_method
+from crn_toolkit import ReactionNetwork, solve_moments, direct_method
 plt.rcParams["figure.figsize"] = (9, 4.5)"""),
     md(r"""## Linear network: two-stage gene expression
 
@@ -485,7 +485,7 @@ This notebook:
 """),
     code("""import numpy as np
 import matplotlib.pyplot as plt
-from cme_toolkit import (
+from crn_toolkit import (
     PhaseType, ReactionNetwork,
     augment_with_phase_delays, direct_method, delay_ssa,
 )

@@ -1,5 +1,5 @@
 """
-cme_toolkit
+crn_toolkit
 ===========
 
 A Python toolkit for the analysis and simulation of (bio)chemical reaction
@@ -64,11 +64,11 @@ araujo_liotta
              elimination for RPA polynomial extraction; detects
              adaptation in networks of arbitrary deficiency where
              Shinar-Feinberg and Gupta-Khammash do not apply.
-exceptions   Catchable error hierarchy rooted at CMEToolkitError.
+exceptions   Catchable error hierarchy rooted at CRNToolkitError.
 
 Quick start
 -----------
->>> from cme_toolkit import ReactionNetwork, solve_fsp
+>>> from crn_toolkit import ReactionNetwork, solve_fsp
 >>> net = ReactionNetwork(species=['M', 'P'])
 >>> net.add_mass_action(products={'M': 1}, rate=50.0)
 >>> net.add_mass_action(reactants={'M': 1}, rate=0.5)
@@ -77,7 +77,7 @@ Quick start
 
 Lazy imports
 ------------
-``import cme_toolkit`` is cheap: only the lightweight exception hierarchy
+``import crn_toolkit`` is cheap: only the lightweight exception hierarchy
 is imported eagerly. Every other name is loaded on first access (PEP 562),
 so the heavy optional dependencies (``sympy``, ``cvxpy``, ``libsbml``) are
 pulled in only when a tool that needs them is actually used.
@@ -91,7 +91,7 @@ from typing import TYPE_CHECKING
 # be catchable without triggering a heavy submodule import, so it is the
 # one thing imported eagerly.
 from .exceptions import (
-    CMEToolkitError,
+    CRNToolkitError,
     ConvergenceError,
     DependencyError,
     NetworkError,
@@ -275,7 +275,7 @@ _LAZY: dict[str, str] = {
 
 # Eagerly imported exceptions (already real module attributes).
 _EAGER = [
-    "CMEToolkitError",
+    "CRNToolkitError",
     "NetworkError",
     "StateSpaceError",
     "TruncationError",

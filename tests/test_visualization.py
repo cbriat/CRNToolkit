@@ -7,7 +7,7 @@ import matplotlib
 matplotlib.use("Agg")
 import numpy as np
 
-from cme_toolkit import (
+from crn_toolkit import (
     ReactionNetwork, solve_fsp, solve_fsp_timeseries,
     plot_distribution_waterfall, plot_joint_heatmap, marginals,
 )

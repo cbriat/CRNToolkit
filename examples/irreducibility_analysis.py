@@ -10,8 +10,8 @@ Three networks are analysed:
      (irreducible only within conservation classes),
   3. a dimerisation network.
 """
-from cme_toolkit import ReactionNetwork
-from cme_toolkit.irreducibility import analyze_irreducibility
+from crn_toolkit import ReactionNetwork
+from crn_toolkit.irreducibility import analyze_irreducibility
 
 
 def birth_death():

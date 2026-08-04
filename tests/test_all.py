@@ -1,4 +1,4 @@
-"""Unit tests for cme_toolkit.
+"""Unit tests for crn_toolkit.
 
 These tests verify correctness on small examples against either closed-form
 solutions (birth-death, gene expression) or known qualitative results from
@@ -14,7 +14,7 @@ import numpy as np
 import scipy.sparse as sp
 import scipy.sparse.linalg as spla
 
-from cme_toolkit import (
+from crn_toolkit import (
     Boundary,
     ReactionNetwork,
     RectangularStateSpace,
@@ -127,7 +127,7 @@ def test_gene_expression_stationary():
         max_iterations=3,
         verbose=False,
     )
-    from cme_toolkit import expected_value as _ev
+    from crn_toolkit import expected_value as _ev
     means = _ev(result.p, result.state_space)
     _check(abs(means[0] - 100.0) < 1.0,
            f"E[M] = {means[0]:.2f}  (expect ~100)")

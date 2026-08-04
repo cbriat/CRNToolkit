@@ -11,7 +11,7 @@ Stationary distribution: Poisson(b / d).
 """
 import numpy as np
 
-from cme_toolkit import ReactionNetwork, solve_fsp, solve_sfsp
+from crn_toolkit import ReactionNetwork, solve_fsp, solve_sfsp
 
 
 def main():

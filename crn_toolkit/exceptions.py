@@ -1,9 +1,9 @@
 """
-Exception hierarchy for ``cme_toolkit``.
+Exception hierarchy for ``crn_toolkit``.
 
-Every error raised by the package derives from :class:`CMEToolkitError`, so
+Every error raised by the package derives from :class:`CRNToolkitError`, so
 user code can catch *all* package errors with a single ``except
-CMEToolkitError``. Each concrete subclass *also* inherits the stock built-in
+CRNToolkitError``. Each concrete subclass *also* inherits the stock built-in
 exception it replaces (``ValueError``, ``RuntimeError`` or ``ImportError``),
 so existing ``except ValueError`` / ``except RuntimeError`` /
 ``except ImportError`` handlers -- and ``pytest.raises(...)`` on those
@@ -24,8 +24,8 @@ Class                   Also a subclass of  Use for
 from __future__ import annotations
 
 
-class CMEToolkitError(Exception):
-    """Base class for all errors raised by cme_toolkit.
+class CRNToolkitError(Exception):
+    """Base class for all errors raised by crn_toolkit.
 
     Catch this to handle any error originating from the package. It is a
     plain :class:`Exception`; the concrete subclasses additionally inherit
@@ -33,7 +33,7 @@ class CMEToolkitError(Exception):
     """
 
 
-class NetworkError(CMEToolkitError, ValueError):
+class NetworkError(CRNToolkitError, ValueError):
     """Invalid reaction-network, reaction, species, or rate specification.
 
     Raised for malformed inputs describing the *network object* itself:
@@ -45,7 +45,7 @@ class NetworkError(CMEToolkitError, ValueError):
     """
 
 
-class StateSpaceError(CMEToolkitError, ValueError):
+class StateSpaceError(CRNToolkitError, ValueError):
     """Invalid state-space truncation or state indexing.
 
     Raised for bad truncation shapes or bounds, state vectors of the wrong
@@ -54,7 +54,7 @@ class StateSpaceError(CMEToolkitError, ValueError):
     """
 
 
-class TruncationError(CMEToolkitError, RuntimeError):
+class TruncationError(CRNToolkitError, RuntimeError):
     """An FSP/sFSP truncation was exhausted or failed to meet its tolerance.
 
     Raised when a truncation-based solve cannot certify its result on the
@@ -65,7 +65,7 @@ class TruncationError(CMEToolkitError, RuntimeError):
     """
 
 
-class ConvergenceError(CMEToolkitError, RuntimeError):
+class ConvergenceError(CRNToolkitError, RuntimeError):
     """An iterative solver failed to converge.
 
     Raised when an iterative or numerical solve does not converge to an
@@ -76,7 +76,7 @@ class ConvergenceError(CMEToolkitError, RuntimeError):
     """
 
 
-class DependencyError(CMEToolkitError, ImportError):
+class DependencyError(CRNToolkitError, ImportError):
     """A required optional dependency is not installed.
 
     Raised when a feature needs an optional third-party package (e.g.
@@ -87,7 +87,7 @@ class DependencyError(CMEToolkitError, ImportError):
 
 
 __all__ = [
-    "CMEToolkitError",
+    "CRNToolkitError",
     "NetworkError",
     "StateSpaceError",
     "TruncationError",

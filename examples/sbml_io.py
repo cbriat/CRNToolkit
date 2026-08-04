@@ -9,11 +9,11 @@ still be simulated.
 Requires the optional libsbml dependency:
     pip install python-libsbml
 or
-    pip install cme_toolkit[sbml]
+    pip install crn_toolkit[sbml]
 """
 import numpy as np
 
-from cme_toolkit import (
+from crn_toolkit import (
     ReactionNetwork, to_sbml_string, from_sbml_string,
     simulate_deterministic, check_ergodicity,
 )

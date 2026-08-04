@@ -1,6 +1,6 @@
-# Contributing to cme_toolkit
+# Contributing to crn_toolkit
 
-Thanks for your interest in improving `cme_toolkit`. This document describes
+Thanks for your interest in improving `crn_toolkit`. This document describes
 how to get a development environment set up, how to run the tests, and what
 to keep in mind when proposing changes.
 
@@ -9,8 +9,8 @@ to keep in mind when proposing changes.
 Clone and install in editable mode:
 
 ```bash
-git clone https://github.com/cbriat/SRNTools.git
-cd SRNTools
+git clone https://github.com/cbriat/CRNToolkit.git
+cd CRNToolkit
 pip install -e ".[test,plot,analysis,sbml]"
 ```
 
@@ -31,7 +31,7 @@ CI runs this same command on every push and pull request, across Python
 locally:
 
 ```bash
-pytest tests/ --cov=cme_toolkit --cov-report=term-missing
+pytest tests/ --cov=crn_toolkit --cov-report=term-missing
 ```
 
 Each test module is additionally runnable as a standalone script (`python3

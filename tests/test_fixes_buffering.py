@@ -1,6 +1,6 @@
 """Regression tests for the mathematical-soundness fixes in
-``cme_toolkit.buffering``, ``cme_toolkit.araujo_liotta`` and
-``cme_toolkit.deterministic``.
+``crn_toolkit.buffering``, ``crn_toolkit.araujo_liotta`` and
+``crn_toolkit.deterministic``.
 
 Each test pins down one previously confirmed bug with the counterexample
 that reproduced it, so a regression is caught rather than re-discovered.
@@ -10,10 +10,10 @@ import numpy as np
 import pytest
 import sympy as sp
 
-from cme_toolkit import ReactionNetwork
-from cme_toolkit import buffering as bf
-from cme_toolkit import deterministic as det
-from cme_toolkit import araujo_liotta as al
+from crn_toolkit import ReactionNetwork
+from crn_toolkit import buffering as bf
+from crn_toolkit import deterministic as det
+from crn_toolkit import araujo_liotta as al
 
 
 # ---------------------------------------------------------------------------

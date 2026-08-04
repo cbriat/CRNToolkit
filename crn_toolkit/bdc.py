@@ -278,7 +278,7 @@ def structural_non_singularity(
     The test uses the pairwise factorisation ``B_star``/``C_star`` (one
     parameter per ``(reaction, reactant)`` pair) and is therefore exactly
     the same test as
-    :func:`cme_toolkit.rlf.p_matrix_necessary_condition`.
+    :func:`crn_toolkit.rlf.p_matrix_necessary_condition`.
 
     Note that this condition is **necessary but not sufficient** for
     structural stability; see :func:`is_structurally_stable_bdc`.
@@ -441,7 +441,7 @@ def is_structurally_stable_bdc(
     construction of Blanchini-Giordano (2014), which is **not
     implemented** in this module; consequently ``F`` is always ``None``
     and a passing screen returns ``structurally_stable=None``. Use
-    :func:`cme_toolkit.rlf.analyze_rlf` for an actual piecewise-linear
+    :func:`crn_toolkit.rlf.analyze_rlf` for an actual piecewise-linear
     Lyapunov certificate.
     """
     ns = structural_non_singularity(network)

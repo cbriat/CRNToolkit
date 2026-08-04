@@ -383,7 +383,7 @@ def solve_fsp_tensor(
     max_iterations: int = 20,
     verbose: bool = False,
 ):
-    """Tensor-operator analogue of :func:`cme_toolkit.fsp.solve_fsp`.
+    """Tensor-operator analogue of :func:`crn_toolkit.fsp.solve_fsp`.
 
     Uses :class:`TensorOperator` (Kronecker-sum representation) and Krylov
     matrix-exponential action. Memory cost scales as ``prod n_k`` for the

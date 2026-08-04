@@ -15,11 +15,11 @@ try:
 except ImportError:
     HAVE_LIBSBML = False
 
-from cme_toolkit import (
+from crn_toolkit import (
     ReactionNetwork, simulate_deterministic, check_ergodicity,
     analyze_irreducibility,
 )
-from cme_toolkit.sbml import (
+from crn_toolkit.sbml import (
     SBMLNotInstalled, from_sbml_string, read_sbml, to_sbml_string,
     write_sbml,
 )

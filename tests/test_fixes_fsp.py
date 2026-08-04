@@ -7,11 +7,11 @@ import numpy as np
 import pytest
 import scipy.sparse as sp
 
-from cme_toolkit import fsp, sfsp
-from cme_toolkit.network import ReactionNetwork
-from cme_toolkit.operator import Boundary, build_generator
-from cme_toolkit.statespace import RectangularStateSpace
-from cme_toolkit.tensor import TensorOperator
+from crn_toolkit import fsp, sfsp
+from crn_toolkit.network import ReactionNetwork
+from crn_toolkit.operator import Boundary, build_generator
+from crn_toolkit.statespace import RectangularStateSpace
+from crn_toolkit.tensor import TensorOperator
 
 
 # ---------------------------------------------------------------------------
@@ -153,7 +153,7 @@ def test_solve_fsp_timeseries_rejects_negative_initial_state():
 
 
 def test_solve_fsp_tensor_rejects_negative_initial_state():
-    from cme_toolkit.tensor import solve_fsp_tensor
+    from crn_toolkit.tensor import solve_fsp_tensor
     with pytest.raises(ValueError, match="non-negative"):
         solve_fsp_tensor(_birth_death(), [-1], 1.0)
 

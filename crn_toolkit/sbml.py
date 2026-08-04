@@ -1,5 +1,5 @@
 """
-SBML import and export for ``cme_toolkit`` networks.
+SBML import and export for ``crn_toolkit`` networks.
 
 Reads and writes Systems Biology Markup Language (SBML) Level 3 models
 via the reference ``libsbml`` library. Each ``ReactionNetwork`` species
@@ -68,7 +68,7 @@ __all__ = ["SBMLNotInstalled", "read_sbml", "write_sbml",
 class SBMLNotInstalled(DependencyError):
     """Raised when SBML I/O is requested but ``libsbml`` is not installed.
 
-    Inherits from :class:`~cme_toolkit.exceptions.DependencyError` (hence
+    Inherits from :class:`~crn_toolkit.exceptions.DependencyError` (hence
     :class:`ImportError`), so ``except ImportError`` still catches it."""
 
 
@@ -78,7 +78,7 @@ def _require_libsbml():
             "SBML I/O requires the `libsbml` package. Install with:\n"
             "    pip install python-libsbml\n"
             "or use the `[sbml]` extra:\n"
-            "    pip install cme_toolkit[sbml]")
+            "    pip install crn_toolkit[sbml]")
 
 
 # ===========================================================================
@@ -301,7 +301,7 @@ def _ast_to_sympy(node, symbols: dict, rid: str):
         raise NetworkError(
             f"Reaction '{rid}': kinetic law calls the user-defined "
             f"function {label!r}. <functionDefinition> bodies are not "
-            "inlined by cme_toolkit; flatten the model first.")
+            "inlined by crn_toolkit; flatten the model first.")
     raise NetworkError(
         f"Reaction '{rid}': unsupported MathML construct in the kinetic "
         f"law (AST node type {ntype}{', name ' + repr(label) if label else ''}). "
@@ -348,7 +348,7 @@ def read_sbml(path: str,
     evaluated, so reading an untrusted model cannot execute code.
 
     **Rate conventions.** SBML kinetic laws are written in the
-    deterministic convention ``c * X^nu``, while cme_toolkit's
+    deterministic convention ``c * X^nu``, while crn_toolkit's
     stochastic propensity is ``c * C(X, nu)``. For any reaction with a
     repeated reactant these differ by ``nu!``: ``2A -> B`` with ``c=3``
     has SBML rate 300 at ``A=10`` but stochastic propensity 135. With
@@ -476,15 +476,15 @@ def _document_to_network(doc, source: str,
         warnings.warn(
             f"SBML model contains {model.getNumRules()} rules "
             "(assignment/algebraic/rate); these are not interpreted "
-            "by cme_toolkit.", stacklevel=3)
+            "by crn_toolkit.", stacklevel=3)
     if model.getNumEvents() > 0:
         warnings.warn(
             f"SBML model contains {model.getNumEvents()} events; "
-            "these are not interpreted by cme_toolkit.", stacklevel=3)
+            "these are not interpreted by crn_toolkit.", stacklevel=3)
     if model.getNumFunctionDefinitions() > 0:
         warnings.warn(
             "SBML model contains function definitions; these are not "
-            "interpreted by cme_toolkit (they will be left symbolic).",
+            "interpreted by crn_toolkit (they will be left symbolic).",
             stacklevel=3)
 
     # ---- Build the network ---------------------------------------------
@@ -591,7 +591,7 @@ def _document_to_network(doc, source: str,
         kl = rxn.getKineticLaw()
         if kl is None:
             raise NetworkError(
-                f"Reaction '{rid}' has no <kineticLaw>; cme_toolkit "
+                f"Reaction '{rid}' has no <kineticLaw>; crn_toolkit "
                 "requires explicit rate expressions for every "
                 "reaction.")
         # Local parameters of the kinetic law.
@@ -670,7 +670,7 @@ def _document_to_network(doc, source: str,
                         f"deterministic mass-action form (c * X^nu) and has "
                         f"a repeated reactant (nu! = {nu_fact}). It is being "
                         f"imported with rate constant {rate_const} used "
-                        f"as-is, so cme_toolkit's stochastic propensity is "
+                        f"as-is, so crn_toolkit's stochastic propensity is "
                         f"1/{nu_fact} of the SBML rate at large copy "
                         f"numbers. Pass stochastic_convention='convert' to "
                         f"rescale by nu! instead.", stacklevel=3)
@@ -734,7 +734,7 @@ def _detect_mass_action(expr, species_syms, nu_in, species_names):
     ``"binomial"``
         ``c * prod_i C(X_i, nu_i)``, i.e. the falling-factorial form
         ``c * X*(X-1)/2`` that stochastic modellers write by hand. This
-        is already cme_toolkit's own propensity convention, so its rate
+        is already crn_toolkit's own propensity convention, so its rate
         constant needs no rescaling.
 
     The two forms coincide whenever every ``nu_i <= 1``, in which case
@@ -858,7 +858,7 @@ def write_sbml(network: ReactionNetwork, path: str,
     **Rate conventions.** Mass-action reactions are emitted with kinetic
     laws of the form ``c * X_1^{nu_1} * ... * X_d^{nu_d}`` -- continuous
     mass-action, which is the convention every SBML reader expects, not
-    the stochastic binomial factor cme_toolkit uses internally. The two
+    the stochastic binomial factor crn_toolkit uses internally. The two
     differ by ``nu!`` for any reaction with a repeated reactant. With
     ``stochastic_convention='as_written'`` (the default) the stored
     ``rate_constant`` is emitted verbatim and a warning is issued when
@@ -1119,7 +1119,7 @@ def _rate_for_export(rxn, stochastic_convention):
         f"Reaction '{rxn.name}' has a repeated reactant (nu! = {nu_fact}). "
         f"Its stochastic rate constant {c} is being written verbatim into "
         f"a deterministic SBML kinetic law (c * X^nu), so other tools will "
-        f"read a rate {nu_fact}x larger than cme_toolkit's propensity at "
+        f"read a rate {nu_fact}x larger than crn_toolkit's propensity at "
         f"large copy numbers. Pass stochastic_convention='convert' to emit "
         f"{c / nu_fact} instead.", stacklevel=4)
     return c

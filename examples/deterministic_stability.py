@@ -8,8 +8,8 @@ phase-line plot is saved to ``deterministic_stability.png``.
 """
 import numpy as np
 
-from cme_toolkit import ReactionNetwork
-from cme_toolkit.deterministic import (
+from crn_toolkit import ReactionNetwork
+from crn_toolkit.deterministic import (
     simulate_deterministic, steady_states, local_stability,
     lyapunov_stability, rre_rhs,
 )

@@ -22,7 +22,7 @@ This example does three things:
 import matplotlib.pyplot as plt
 import numpy as np
 
-from cme_toolkit import (
+from crn_toolkit import (
     PhaseType,
     ReactionNetwork,
     augment_with_phase_delays,

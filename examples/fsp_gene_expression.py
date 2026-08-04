@@ -15,7 +15,7 @@ The saved figure is ``fsp_gene_expression_joint.png``.
 """
 import numpy as np
 
-from cme_toolkit import (
+from crn_toolkit import (
     ReactionNetwork, solve_fsp, plot_joint_heatmap, marginals,
 )
 from pathlib import Path

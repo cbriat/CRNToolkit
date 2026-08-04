@@ -332,7 +332,7 @@ _DRIFT_ONLY = (
 
 
 def _irreducibility_check(network: ReactionNetwork):
-    """Run :func:`cme_toolkit.irreducibility.analyze_irreducibility` and
+    """Run :func:`crn_toolkit.irreducibility.analyze_irreducibility` and
     reduce it to ``(verdict, note)``.
 
     ``verdict`` is ``True`` when the non-negative orthant is provably the
@@ -403,7 +403,7 @@ def check_ergodicity(
         * ``"auto"``: unimolecular -> LP; bimolecular -> try N_q LP, then
           SDP, then copositive, whichever the backend supports.
     backend : str or None
-        Convex backend (see :mod:`cme_toolkit._convex`).
+        Convex backend (see :mod:`crn_toolkit._convex`).
     eps : float
         Strict-positivity / strict-negativity margin for the LP.
 

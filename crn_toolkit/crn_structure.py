@@ -200,7 +200,7 @@ def _linkage_class_deficiencies(linkage_classes, pairs, S) -> list:
     (equivalently, by all reactions of that linkage class, since a
     linkage class is a connected component).
 
-    Lives here rather than in :mod:`cme_toolkit.crn_properties` so that
+    Lives here rather than in :mod:`crn_toolkit.crn_properties` so that
     :func:`_deficiency_one_verdict` can use it without creating an
     import cycle; ``crn_properties.linkage_class_deficiencies`` is the
     public wrapper.

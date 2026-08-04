@@ -19,7 +19,7 @@ Note that ``gamma_n`` is a *heuristic* stopping criterion with the default
 ``beta_fn`` of this module, NOT a certified error bound of the kind that
 ``FSPResult.leaked`` provides for transient FSP. It becomes a genuine bound
 only when ``beta_fn`` is derived from an actual Foster-Lyapunov drift
-condition for the network; see :mod:`cme_toolkit.foster_lyapunov`.
+condition for the network; see :mod:`crn_toolkit.foster_lyapunov`.
 """
 from __future__ import annotations
 
@@ -55,7 +55,7 @@ class SFSPResult:
         Convergence factor ``r_out * beta_n`` at termination.
 
         .. warning::
-           Unlike :attr:`cme_toolkit.fsp.FSPResult.leaked`, which is a
+           Unlike :attr:`crn_toolkit.fsp.FSPResult.leaked`, which is a
            certified upper bound on the FSP error, ``gamma`` is a **heuristic
            convergence diagnostic and not an error bound** whenever
            ``certified`` is False. With the default ``beta_fn`` the factor
@@ -64,7 +64,7 @@ class SFSPResult:
            It is a useful stopping criterion, but it certifies nothing. To
            obtain the genuine bound of Gupta et al. (2017), supply
            ``beta_fn`` derived from a real Foster-Lyapunov drift condition
-           (see :mod:`cme_toolkit.foster_lyapunov`).
+           (see :mod:`crn_toolkit.foster_lyapunov`).
     outflow_rate : float
         Total redirected-mass rate ``r_out`` at the projected stationary.
         This quantity *is* computed exactly.
@@ -301,7 +301,7 @@ def solve_sfsp(
            unless ``beta_fn`` is supplied (see below). With the default
            ``beta_fn`` the returned ``gamma`` is a heuristic convergence
            diagnostic only; the true L1 error may be larger. Contrast
-           :func:`cme_toolkit.fsp.solve_fsp`, whose ``leaked`` is a genuine
+           :func:`crn_toolkit.fsp.solve_fsp`, whose ``leaked`` is a genuine
            certified bound.
     truncation : {'rectangular', 'trapezoidal'}
         Family of truncations to expand through.
@@ -319,7 +319,7 @@ def solve_sfsp(
         Gupta et al., using none of the network's actual drift constants
         ``(c, b)``. Supplying a ``beta_fn`` computed from a genuine
         Foster-Lyapunov drift condition (see
-        :mod:`cme_toolkit.foster_lyapunov`) is what turns ``gamma`` into a
+        :mod:`crn_toolkit.foster_lyapunov`) is what turns ``gamma`` into a
         real bound; doing so sets ``SFSPResult.certified`` to True.
     max_iterations : int
         Hard cap on the number of expansions. Must be >= 1.

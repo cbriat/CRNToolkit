@@ -12,7 +12,7 @@ warnings.filterwarnings("ignore")
 
 import numpy as np
 
-from cme_toolkit import (
+from crn_toolkit import (
     ReactionNetwork,
     analyze_rlf,
     construct_pwl_rlf_lp,

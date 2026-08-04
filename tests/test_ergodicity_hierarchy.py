@@ -15,7 +15,7 @@ warnings.filterwarnings("ignore")
 
 import numpy as np
 
-from cme_toolkit import (
+from crn_toolkit import (
     ReactionNetwork,
     check_ergodicity,
     check_interval_ergodicity,

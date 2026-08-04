@@ -15,7 +15,7 @@ warnings.filterwarnings("ignore")
 
 import numpy as np
 
-from cme_toolkit import (
+from crn_toolkit import (
     ReactionNetwork,
     bdc_decomposition,
     characteristic_matrix,

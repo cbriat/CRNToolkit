@@ -7,8 +7,8 @@ reaction graph. The rank-one extremals are built, a convex
 piecewise-linear RLF is constructed by the iterative algorithm
 (Theorem 3), and the result is verified by the Lyapunov-decrease LP.
 """
-from cme_toolkit import ReactionNetwork
-from cme_toolkit.rlf import (
+from crn_toolkit import ReactionNetwork
+from crn_toolkit.rlf import (
     rank_one_extremals, construct_pwl_rlf_iterative, verify_rlf, analyze_rlf,
 )
 

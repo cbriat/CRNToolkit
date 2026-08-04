@@ -17,7 +17,7 @@ Two stochastic features that go beyond plain mass-action SSA:
 import matplotlib.pyplot as plt
 import numpy as np
 
-from cme_toolkit import (
+from crn_toolkit import (
     PhaseType,
     ReactionNetwork,
     delay_ssa,
