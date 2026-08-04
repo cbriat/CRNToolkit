@@ -16,7 +16,7 @@ except ImportError:
     HAVE_LIBSBML = False
 
 from cme_toolkit import (
-    ReactionNetwork, simulate_deterministic, test_ergodicity,
+    ReactionNetwork, simulate_deterministic, check_ergodicity,
     analyze_irreducibility,
 )
 from cme_toolkit.sbml import (
@@ -134,8 +134,8 @@ def test_mass_action_roundtrip_unimolecular():
           == [r.kind for r in orig.reactions],
           "reaction kinds preserved")
     # Analysis tools agree.
-    r1 = test_ergodicity(orig)
-    r2 = test_ergodicity(copy)
+    r1 = check_ergodicity(orig)
+    r2 = check_ergodicity(copy)
     check(r1.ergodic == r2.ergodic, "ergodicity verdict preserved")
     check(np.isclose(r1.decay_rate, r2.decay_rate),
           "ergodicity decay rate preserved")

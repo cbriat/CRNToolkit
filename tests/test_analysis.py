@@ -12,9 +12,9 @@ from cme_toolkit.irreducibility import (
     is_death_exhaustive, bounded_species,
 )
 from cme_toolkit.foster_lyapunov import (
-    characteristic_matrix, test_ergodicity, test_robust_ergodicity,
-    test_interval_ergodicity, test_sign_ergodicity,
-    test_structural_ergodicity,
+    characteristic_matrix, check_ergodicity, check_robust_ergodicity,
+    check_interval_ergodicity, check_sign_ergodicity,
+    check_structural_ergodicity,
 )
 from cme_toolkit.deterministic import (
     simulate_deterministic, steady_states, local_stability,
@@ -109,7 +109,7 @@ def test_ergodicity_unimolecular():
         formula = x @ data.A @ v + data.b @ v
         check(np.isclose(direct, formula),
               "A V(x) must match the direct drift sum")
-    res = test_ergodicity(ge)
+    res = check_ergodicity(ge)
     check(res.ergodic is True, "gene expression is ergodic")
     # Moment bound is a valid upper bound on E[<v,X>] at steady state.
     Mss, Pss = 100.0, 2000.0
@@ -122,9 +122,9 @@ def test_ergodicity_unimolecular():
 
 def test_ergodicity_variants():
     ge = gene_expression()
-    check(test_sign_ergodicity(ge).ergodic is True,
+    check(check_sign_ergodicity(ge).ergodic is True,
           "gene expression is sign-ergodic")
-    check(test_structural_ergodicity(ge).ergodic is True,
+    check(check_structural_ergodicity(ge).ergodic is True,
           "gene expression is structurally ergodic")
 
     def factory(p):
@@ -136,13 +136,13 @@ def test_ergodicity_variants():
         n.add_mass_action(reactants={"P": 1}, rate=p["gp"])
         return n
 
-    rr = test_robust_ergodicity(
+    rr = check_robust_ergodicity(
         factory, {"km": (40, 60), "gm": (0.3, 0.7), "gp": (0.1, 0.3)})
     check(rr.ergodic is True, "robustly ergodic over the parameter box")
 
     lo = factory({"km": 40, "gm": 0.7, "gp": 0.3})
     hi = factory({"km": 60, "gm": 0.3, "gp": 0.1})
-    iv = test_interval_ergodicity(lo, hi)
+    iv = check_interval_ergodicity(lo, hi)
     check(iv.ergodic is True, "interval ergodic")
 
 
@@ -160,11 +160,12 @@ def test_ergodicity_bimolecular_nq():
     check(data.Sq.shape[1] == 1, "one bimolecular reaction in S_q")
     # N_q non-empty: exists v>0 with v^T S_q = 0 (E + C conserved
     # under the bimolecular reactions).
-    res = test_ergodicity(net, certificate="nq")
-    # The certificate may or may not certify ergodicity for this net, but
-    # it must run and return a definite boolean.
-    check(res.ergodic in (True, False),
-          "N_q certificate returns a definite verdict")
+    res = check_ergodicity(net, certificate="nq")
+    # The certificate may or may not certify ergodicity for this net. A
+    # drift certificate is sufficient, not necessary, so failing to find
+    # one is inconclusive (None) rather than a refutation (False).
+    check(res.ergodic in (True, None),
+          "N_q certificate returns a sound verdict")
 
 
 # ---------------------------------------------------------------------------

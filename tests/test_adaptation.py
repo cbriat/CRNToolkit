@@ -7,8 +7,8 @@ import numpy as np
 from cme_toolkit import (
     ReactionNetwork,
     crn_structure, analyze_adaptation,
-    test_acr, test_shinar_feinberg_acr, test_kms_structural_acr,
-    test_rpa, construct_rpa_integrator, construct_acr_integrator,
+    check_acr, check_shinar_feinberg_acr, check_kms_structural_acr,
+    check_rpa, construct_rpa_integrator, construct_acr_integrator,
 )
 
 _checks = 0
@@ -119,7 +119,7 @@ def test_aif_structure():
 
 
 def test_acr_sf_canonical():
-    res = test_shinar_feinberg_acr(sf_canonical())
+    res = check_shinar_feinberg_acr(sf_canonical())
     check(res.is_acr is True, "SF canonical has ACR")
     check(res.acr_species == ["A"], "ACR species is A")
     check(len(res.differing_complex_pairs) >= 1,
@@ -129,7 +129,7 @@ def test_acr_sf_canonical():
 def test_acr_kms_birth_death():
     """Birth-death has full rank and should NOT be flagged ACR by the
     conservative KMS check (species X is not conserved)."""
-    res = test_kms_structural_acr(birth_death())
+    res = check_kms_structural_acr(birth_death())
     check(res.is_acr is None,
           "birth-death is NOT ACR by the KMS+conservation test")
 
@@ -141,7 +141,7 @@ def test_acr_kms_finds_conserved_acr():
     # A + B -> B (so A is being consumed but conserved with... no, that's
     # not conservation). Skip a constructed example: just check that
     # birth-death is NOT flagged.
-    res = test_kms_structural_acr(birth_death())
+    res = check_kms_structural_acr(birth_death())
     check(res.is_acr is not True, "non-conserved species not flagged")
 
 
@@ -162,7 +162,7 @@ def test_acr_integrator():
 
 
 def test_rpa_aif_stochastic():
-    res = test_rpa(aif_controller(), output_species="X1",
+    res = check_rpa(aif_controller(), output_species="X1",
                    setting="stochastic")
     check(res.is_rpa is True, "AIF is stochastic maxRPA")
     check(not res.trivial, "AIF is non-trivial maxRPA")
@@ -174,7 +174,7 @@ def test_rpa_aif_stochastic():
 
 
 def test_rpa_aif_deterministic():
-    res = test_rpa(aif_controller(), output_species="X1",
+    res = check_rpa(aif_controller(), output_species="X1",
                    setting="deterministic")
     check(res.is_rpa is True, "AIF is deterministic maxRPA")
     check(res.antithetic, "AIF is antithetic in deterministic setting")
@@ -193,7 +193,7 @@ def test_rpa_integrator():
 
 
 def test_rpa_birth_death_trivial():
-    res = test_rpa(birth_death(), output_species="X", setting="stochastic")
+    res = check_rpa(birth_death(), output_species="X", setting="stochastic")
     check(res.is_rpa is True,
           "birth-death satisfies maxRPA conditions (formally)")
     check(res.trivial,
@@ -201,7 +201,7 @@ def test_rpa_birth_death_trivial():
 
 
 def test_rpa_sf_canonical_not_maxrpa():
-    res = test_rpa(sf_canonical(), output_species="A",
+    res = check_rpa(sf_canonical(), output_species="A",
                    setting="stochastic")
     # SF canonical has only 2 reactions, both involving both species; it
     # may or may not satisfy maxRPA conditions. Just check the call
