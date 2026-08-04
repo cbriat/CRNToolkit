@@ -5,12 +5,14 @@ All notable changes to `cme_toolkit` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.10.0] - 2026-08-04
 
-A release-readiness pass ahead of the first public release, covering
-soundness fixes in the analysis modules and repository/packaging hygiene.
-Individual module changes are described at the level of categories here;
-see the commit history for specifics.
+The first public release. It combines the analysis features developed
+through the 0.1--0.9 series (documented in the sections below) with a
+release-readiness pass that corrected soundness issues in the analysis
+modules and hardened the packaging and documentation. Individual module
+changes are described at the level of categories here; see the commit
+history for specifics.
 
 ### Fixed
 
@@ -76,8 +78,15 @@ see the commit history for specifics.
   (non-resolving DOI), `oseledets2011tt` (typed `@book` with the journal
   as publisher), and `gupta2015scalable` (superseded arXiv title; now the
   *SIAM J. Appl. Dyn. Syst.* **17**:1213-1266, 2018 version).
+- **Documentation reframed** beyond the Chemical Master Equation: the
+  README and manual now present the toolkit by its full scope (stochastic
+  and deterministic analysis, structural CRN theory, and stability
+  certificates), with the deterministic reaction-rate-equation tools
+  called out as independent of the CME. The manual was expanded into a
+  standalone, arXiv-style reference document with Corentin Briat as
+  author. Repository URLs corrected to `github.com/cbriat/SRNTools`.
 
-### Added
+### Added: packaging and infrastructure
 
 - **Catchable exception hierarchy** (`cme_toolkit.exceptions`). A single
   base class `CMEToolkitError` with the subclasses `NetworkError`
@@ -97,9 +106,7 @@ see the commit history for specifics.
 - `tests/conftest.py`, which stops pytest from collecting any deprecated
   `test_*` API alias imported into a test module as if it were a test.
 
-## [0.10.0] - 2026-06-14
-
-### Added
+### Added: structural stability and dual networks (BDC)
 
 - **BDC decomposition** module (`cme_toolkit.bdc`) implementing the
   Blanchini-Giordano structural Jacobian factorisation
