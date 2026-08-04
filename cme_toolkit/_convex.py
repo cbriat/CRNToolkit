@@ -39,6 +39,8 @@ from typing import Callable
 
 import numpy as np
 
+from .exceptions import DependencyError
+
 try:  # optional, enables SDP and copositive programs
     import cvxpy as cp
     _HAVE_CVXPY = True
@@ -48,9 +50,14 @@ except Exception:  # pragma: no cover - exercised only without cvxpy
 from scipy.optimize import linprog
 
 
-class BackendUnavailable(RuntimeError):
+class BackendUnavailable(DependencyError, RuntimeError):
     """Raised when a requested program type is not supported by the
-    selected backend (e.g. an SDP requested with the LP-only backend)."""
+    selected backend (e.g. an SDP requested with the LP-only backend).
+
+    Inherits from both :class:`~cme_toolkit.exceptions.DependencyError`
+    (hence :class:`ImportError`) and :class:`RuntimeError`, so it is
+    catchable as any of those and as
+    :class:`~cme_toolkit.exceptions.CMEToolkitError`."""
 
 
 def available_backends() -> list[str]:

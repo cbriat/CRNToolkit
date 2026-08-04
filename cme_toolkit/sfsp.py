@@ -31,6 +31,7 @@ import numpy as np
 import scipy.sparse as sp
 import scipy.sparse.linalg as spla
 
+from .exceptions import ConvergenceError, StateSpaceError, TruncationError
 from .network import ReactionNetwork
 from .operator import Boundary, build_generator, outflow_rate
 from .statespace import (
@@ -189,9 +190,9 @@ def stationary_distribution(
             try:
                 pi = spla.spsolve(A_aug.tocsr(), rhs)
             except spla.MatrixRankWarning:
-                raise RuntimeError(_SINGULAR_MSG) from None
+                raise TruncationError(_SINGULAR_MSG) from None
         if not np.all(np.isfinite(pi)):
-            raise RuntimeError(_SINGULAR_MSG)
+            raise TruncationError(_SINGULAR_MSG)
     elif method == "eigs":
         try:
             v0 = initial_guess
@@ -218,7 +219,7 @@ def stationary_distribution(
             # The eigenvalue must be the zero one; anything else means we
             # converged to the wrong end of the spectrum.
             if abs(vals[0]) > 1e-6 * max(scale, 1.0):
-                raise RuntimeError(
+                raise ConvergenceError(
                     f"eigs converged to eigenvalue {vals[0]:g}, which is not "
                     f"zero relative to ||A||_1 = {scale:g}."
                 )
@@ -236,7 +237,7 @@ def stationary_distribution(
         raise ValueError(f"Unknown method '{method}'.")
 
     if not np.all(np.isfinite(pi)):
-        raise RuntimeError(_SINGULAR_MSG)
+        raise TruncationError(_SINGULAR_MSG)
 
     # Normalize and clip tiny negative numerical noise. Anything more than
     # numerical noise indicates a bad solve, so check before clipping.
@@ -244,7 +245,7 @@ def stationary_distribution(
         pi = -pi
     neg = -min(float(pi.min()), 0.0)
     if neg > 1e-8 * max(float(np.abs(pi).max()), 1e-300):
-        raise RuntimeError(
+        raise TruncationError(
             f"Stationary solver returned a vector with a significantly "
             f"negative entry ({-neg:g}); the generator is likely not a valid "
             "irreducible CTMC generator on this truncation."
@@ -252,14 +253,14 @@ def stationary_distribution(
     pi = np.clip(pi, 0, None)
     total = pi.sum()
     if total <= 0:
-        raise RuntimeError("Stationary solver returned a zero vector.")
+        raise ConvergenceError("Stationary solver returned a zero vector.")
     pi = pi / total
 
     # Residual check: pi must actually lie in the nullspace of A.
     if scale > 0:
         resid = float(np.abs(A @ pi).max()) / scale
         if resid > residual_tol:
-            raise RuntimeError(
+            raise ConvergenceError(
                 f"Stationary solve failed the residual check: "
                 f"||A pi||_inf / ||A||_inf = {resid:g} > {residual_tol:g}."
             )
@@ -374,7 +375,7 @@ def solve_sfsp(
 
     for it, state_space in enumerate(space_iter):
         if state_space.index(designated_state) < 0:
-            raise ValueError(
+            raise StateSpaceError(
                 "designated_state lies outside the current truncation."
             )
 
@@ -416,7 +417,7 @@ def solve_sfsp(
         prev_pi = pi
         prev_states = state_space.all_states()
 
-    raise RuntimeError(
+    raise ConvergenceError(
         f"sFSP did not converge after {max_iterations} expansions; "
         f"last gamma = {gamma:g}."
     )

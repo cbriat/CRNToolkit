@@ -43,6 +43,7 @@ from typing import Callable
 
 import numpy as np
 
+from .exceptions import DependencyError, NetworkError
 from .network import ReactionNetwork
 
 try:                       # libsbml is optional
@@ -64,8 +65,11 @@ __all__ = ["SBMLNotInstalled", "read_sbml", "write_sbml",
            "to_sbml_string", "from_sbml_string"]
 
 
-class SBMLNotInstalled(ImportError):
-    """Raised when SBML I/O is requested but ``libsbml`` is not installed."""
+class SBMLNotInstalled(DependencyError):
+    """Raised when SBML I/O is requested but ``libsbml`` is not installed.
+
+    Inherits from :class:`~cme_toolkit.exceptions.DependencyError` (hence
+    :class:`ImportError`), so ``except ImportError`` still catches it."""
 
 
 def _require_libsbml():
@@ -184,7 +188,7 @@ def _ast_to_sympy(node, symbols: dict, rid: str):
     L = _libsbml
     sp = _sp
     if node is None:
-        raise ValueError(f"Reaction '{rid}': empty kinetic law.")
+        raise NetworkError(f"Reaction '{rid}': empty kinetic law.")
 
     kids = [_ast_to_sympy(node.getChild(i), symbols, rid)
             for i in range(node.getNumChildren())]
@@ -194,7 +198,7 @@ def _ast_to_sympy(node, symbols: dict, rid: str):
     if ntype == L.AST_NAME:
         name = node.getName()
         if name not in symbols:
-            raise ValueError(
+            raise NetworkError(
                 f"Reaction '{rid}': kinetic law references undeclared "
                 f"identifier {name!r}. Every <ci> must name a species, "
                 "compartment, parameter or local parameter declared in "
@@ -229,16 +233,16 @@ def _ast_to_sympy(node, symbols: dict, rid: str):
             return -kids[0]
         if len(kids) == 2:
             return kids[0] - kids[1]
-        raise ValueError(
+        raise NetworkError(
             f"Reaction '{rid}': <minus> with {len(kids)} arguments.")
     if ntype == L.AST_DIVIDE:
         if len(kids) != 2:
-            raise ValueError(
+            raise NetworkError(
                 f"Reaction '{rid}': <divide> with {len(kids)} arguments.")
         return kids[0] / kids[1]
     if ntype in (L.AST_POWER, L.AST_FUNCTION_POWER):
         if len(kids) != 2:
-            raise ValueError(
+            raise NetworkError(
                 f"Reaction '{rid}': <power> with {len(kids)} arguments.")
         return sp.Pow(kids[0], kids[1])
     if ntype == L.AST_FUNCTION_ROOT:
@@ -246,21 +250,21 @@ def _ast_to_sympy(node, symbols: dict, rid: str):
             return sp.sqrt(kids[0])
         if len(kids) == 2:          # <root><degree>n</degree> x </root>
             return sp.Pow(kids[1], 1 / kids[0])
-        raise ValueError(
+        raise NetworkError(
             f"Reaction '{rid}': <root> with {len(kids)} arguments.")
     if ntype == L.AST_FUNCTION_LOG:
         if len(kids) == 1:
             return sp.log(kids[0], 10)
         if len(kids) == 2:          # <log><logbase>b</logbase> x </log>
             return sp.log(kids[1], kids[0])
-        raise ValueError(
+        raise NetworkError(
             f"Reaction '{rid}': <log> with {len(kids)} arguments.")
 
     # ---- logic, comparison, piecewise -----------------------------------
     relationals = _ast_relational_table()
     if ntype in relationals:
         if len(kids) != 2:
-            raise ValueError(
+            raise NetworkError(
                 f"Reaction '{rid}': relational operator with "
                 f"{len(kids)} arguments.")
         return relationals[ntype](kids[0], kids[1])
@@ -282,7 +286,7 @@ def _ast_to_sympy(node, symbols: dict, rid: str):
         if i < len(kids):
             pairs.append((kids[i], sp.true))
         if not pairs:
-            raise ValueError(
+            raise NetworkError(
                 f"Reaction '{rid}': empty <piecewise>.")
         return sp.Piecewise(*pairs)
 
@@ -294,11 +298,11 @@ def _ast_to_sympy(node, symbols: dict, rid: str):
     # ---- everything else is refused -------------------------------------
     label = node.getName() or ""
     if ntype == L.AST_FUNCTION:
-        raise ValueError(
+        raise NetworkError(
             f"Reaction '{rid}': kinetic law calls the user-defined "
             f"function {label!r}. <functionDefinition> bodies are not "
             "inlined by cme_toolkit; flatten the model first.")
-    raise ValueError(
+    raise NetworkError(
         f"Reaction '{rid}': unsupported MathML construct in the kinetic "
         f"law (AST node type {ntype}{', name ' + repr(label) if label else ''}). "
         "Only arithmetic, comparisons, piecewise and the standard MathML "
@@ -394,11 +398,11 @@ def _document_to_network(doc, source: str,
                 fatal.append(err.getMessage())
         if fatal:
             joined = "\n  ".join(fatal)
-            raise ValueError(
+            raise NetworkError(
                 f"SBML parse errors in {source}:\n  {joined}")
     model = doc.getModel()
     if model is None:
-        raise ValueError(f"No <model> element found in {source}.")
+        raise NetworkError(f"No <model> element found in {source}.")
 
     # ---- Compartments. CME assumes unit volume; warn otherwise. ---------
     compartments: dict[str, float] = {}
@@ -458,7 +462,7 @@ def _document_to_network(doc, source: str,
             initial_amounts[sid] = 0.0
 
     if not species_names:
-        raise ValueError(f"SBML model in {source} has no dynamic species.")
+        raise NetworkError(f"SBML model in {source} has no dynamic species.")
 
     # ---- Parameters. Global parameters substituted into kinetic laws. ---
     parameters: dict[str, float] = {}
@@ -534,12 +538,12 @@ def _document_to_network(doc, source: str,
         def _stoich_int(sref, where):
             v = sref.getStoichiometry()
             if not np.isfinite(v):
-                raise ValueError(
+                raise NetworkError(
                     f"Reaction '{rid}': non-finite stoichiometry on "
                     f"{where} species '{sref.getSpecies()}'.")
             rv = int(round(v))
             if abs(v - rv) > 1e-9:
-                raise ValueError(
+                raise NetworkError(
                     f"Reaction '{rid}': non-integer stoichiometry "
                     f"{v} on {where} species '{sref.getSpecies()}'. "
                     "CME requires integer stoichiometries.")
@@ -551,7 +555,7 @@ def _document_to_network(doc, source: str,
             if species_boundary.get(sid):
                 continue   # boundary species: doesn't change in dynamics
             if sid not in species_syms:
-                raise ValueError(
+                raise NetworkError(
                     f"Reaction '{rid}' references unknown species "
                     f"'{sid}'.")
             nu_in[species_names.index(sid)] += _stoich_int(sref, "reactant")
@@ -561,7 +565,7 @@ def _document_to_network(doc, source: str,
             if species_boundary.get(sid):
                 continue
             if sid not in species_syms:
-                raise ValueError(
+                raise NetworkError(
                     f"Reaction '{rid}' references unknown species "
                     f"'{sid}'.")
             nu_out[species_names.index(sid)] += _stoich_int(sref, "product")
@@ -574,7 +578,7 @@ def _document_to_network(doc, source: str,
             msref = rxn.getModifier(j)
             msid = msref.getSpecies()
             if msid not in species_syms and not species_boundary.get(msid):
-                raise ValueError(
+                raise NetworkError(
                     f"Reaction '{rid}' has a modifier referencing unknown "
                     f"species '{msid}'.")
             if msid not in modifiers:
@@ -586,7 +590,7 @@ def _document_to_network(doc, source: str,
         # or custom.
         kl = rxn.getKineticLaw()
         if kl is None:
-            raise ValueError(
+            raise NetworkError(
                 f"Reaction '{rid}' has no <kineticLaw>; cme_toolkit "
                 "requires explicit rate expressions for every "
                 "reaction.")
@@ -606,7 +610,7 @@ def _document_to_network(doc, source: str,
         # re-emit on export. It is never parsed.
         formula = _libsbml.formulaToL3String(kl.getMath())
         if formula is None:
-            raise ValueError(
+            raise NetworkError(
                 f"Reaction '{rid}' kinetic law could not be converted "
                 "to a formula string.")
 
@@ -634,7 +638,7 @@ def _document_to_network(doc, source: str,
         unresolved = sorted(str(s) for s in expr.free_symbols
                             if s not in allowed)
         if unresolved:
-            raise ValueError(
+            raise NetworkError(
                 f"Reaction '{rid}': kinetic law contains unresolved "
                 f"symbol(s) {unresolved}. Every non-species identifier "
                 "must have a value (a <parameter> with a value, a "
@@ -1056,7 +1060,7 @@ def _network_to_document(network, level, version, initial_amounts,
         formula = _formula_for_reaction(rxn, network, rate_param_ids.get(k),
                                         species_ids, stochastic_convention)
         if formula is None:
-            raise ValueError(
+            raise NetworkError(
                 f"Reaction '{rxn.name}' is a custom-propensity reaction "
                 "with no SBML kinetic-law expression on record. Custom "
                 "reactions built from a Python callable cannot be "
@@ -1066,7 +1070,7 @@ def _network_to_document(network, level, version, initial_amounts,
         ast = _libsbml.parseL3Formula(formula)
         if ast is None:
             err = _libsbml.getLastParseL3Error()
-            raise ValueError(
+            raise NetworkError(
                 f"Reaction '{rxn.name}': could not encode formula "
                 f"'{formula}' as MathML: {err}")
         kl.setMath(ast)
@@ -1156,7 +1160,7 @@ def _species_id_map(species, sanitize_ids: bool) -> dict:
     if invalid and not sanitize_ids:
         suggestions = ", ".join(
             f"{nm!r} -> {_safe_id(nm)!r}" for nm in invalid[:5])
-        raise ValueError(
+        raise NetworkError(
             f"Species name(s) {invalid!r} are not valid SBML identifiers. "
             "An SBML SId must start with a letter or underscore and "
             "contain only ASCII letters, digits and underscores. Writing "

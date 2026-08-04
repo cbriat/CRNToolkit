@@ -60,6 +60,7 @@ araujo_liotta
              elimination for RPA polynomial extraction; detects
              adaptation in networks of arbitrary deficiency where
              Shinar-Feinberg and Gupta-Khammash do not apply.
+exceptions   Catchable error hierarchy rooted at CMEToolkitError.
 
 Quick start
 -----------
@@ -69,349 +70,393 @@ Quick start
 >>> net.add_mass_action(reactants={'M': 1}, rate=0.5)
 >>> result = solve_fsp(net, initial_state=[0, 0], t_final=10.0,
 ...                    tolerance=1e-6, initial_shape=(40, 10))
+
+Lazy imports
+------------
+``import cme_toolkit`` is cheap: only the lightweight exception hierarchy
+is imported eagerly. Every other name is loaded on first access (PEP 562),
+so the heavy optional dependencies (``sympy``, ``cvxpy``, ``libsbml``) are
+pulled in only when a tool that needs them is actually used.
 """
+from __future__ import annotations
 
-from .network import Reaction, ReactionNetwork
-from .statespace import (
-    RectangularStateSpace,
-    StateSpace,
-    TrapezoidalStateSpace,
-)
-from .operator import Boundary, build_generator, outflow_rate
-from .fsp import (
-    FSPResult,
-    FSPTimeseriesResult,
-    expected_value,
-    marginals,
-    solve_fsp,
-    solve_fsp_timeseries,
-)
-from .sfsp import SFSPResult, solve_sfsp, stationary_distribution
-from .tensor import TensorOperator, solve_fsp_tensor
-from .ssa import (
-    Trajectory,
-    TrajectoryEnsemble,
-    delay_ssa,
-    direct_method,
-    first_reaction_method,
-    modified_next_reaction,
-    next_reaction_method,
-    tau_leap,
-)
-from .moments import (
-    MomentResult,
-    MomentSystem,
-    solve_moments,
-)
-from .phasetype import (
-    PhaseType,
-    augment_with_phase_delays,
-)
-from .irreducibility import (
-    AbsorbingStates,
-    ConservationAnalysis,
-    IrreducibilityResult,
-    analyze_irreducibility,
-    bounded_species,
-    conservation_laws,
-    find_absorbing_states,
-    is_birth_exhaustive,
-    is_death_exhaustive,
-)
-from .foster_lyapunov import (
-    CharacteristicData,
-    ErgodicityResult,
-    characteristic_matrix,
-    check_ergodicity,
-    check_interval_ergodicity,
-    check_robust_ergodicity,
-    check_sign_ergodicity,
-    check_structural_ergodicity,
-    sign_pattern_matrix,
-    # Deprecated test_* aliases (renamed to check_*; kept for back-compat).
-    test_ergodicity,
-    test_interval_ergodicity,
-    test_robust_ergodicity,
-    test_sign_ergodicity,
-    test_structural_ergodicity,
-)
-from .deterministic import (
-    DeterministicTrajectory,
-    SteadyState,
-    StabilityResult,
-    jacobian,
-    local_stability,
-    lyapunov_stability,
-    rre_rates,
-    rre_rhs,
-    simulate_deterministic,
-    steady_states,
-)
-from .rlf import (
-    Extremals,
-    MNetworkResult,
-    RLFAnalysis,
-    RLFResult,
-    analyze_rlf,
-    construct_pwl_rlf_iterative,
-    construct_pwl_rlf_lp,
-    is_M_network,
-    maxmin_rlf,
-    p_matrix_necessary_condition,
-    rank_one_extremals,
-    verify_rlf,
-    verify_rlf_structural,
-)
-from .bdc import (
-    BDCDecomposition,
-    DualNetwork,
-    StructuralNonSingularity,
-    StructuralStabilityResult,
-    bdc_decomposition,
-    dual_is_structurally_stable,
-    dual_network,
-    is_structurally_stable_bdc,
-    structural_non_singularity,
-)
-from .visualization import (
-    plot_distribution_waterfall,
-    plot_joint_heatmap,
-)
-from .sbml import (
-    SBMLNotInstalled,
-    from_sbml_string,
-    read_sbml,
-    to_sbml_string,
-    write_sbml,
-)
-from .crn_structure import (
-    CRNStructure,
-    crn_structure,
-)
-from .crn_properties import (
-    DeficiencyReport,
-    complex_balance_certificate,
-    deficiency_report,
-    is_complex_balanced,
-    is_consistent,
-    is_detailed_balanced,
-    is_endotactic,
-    is_reversible,
-    is_strongly_endotactic,
-    is_weakly_reversible,
-    linkage_class_deficiencies,
-    plot_reaction_graph,
-)
-from .acr import (
-    ACRIntegrator,
-    ACRResult,
-    check_acr,
-    check_kms_structural_acr,
-    check_shinar_feinberg_acr,
-    construct_acr_integrator,
-    # Deprecated test_* aliases (renamed to check_*; kept for back-compat).
-    test_acr,
-    test_kms_structural_acr,
-    test_shinar_feinberg_acr,
-)
-from .rpa import (
-    RPAIntegrator,
-    RPAResult,
-    check_rpa,
-    construct_rpa_integrator,
-    # Deprecated test_* alias (renamed to check_rpa; kept for back-compat).
-    test_rpa,
-)
-from .adaptation import (
-    AdaptationAnalysis,
-    analyze_adaptation,
-)
-from .araujo_liotta import (
-    RPAPolynomialResult,
-    compute_rpa_polynomial,
-    extract_setpoint,
-    rre_symbolic,
-    scan_rpa_species,
-)
-from .buffering import (
-    BufferingStructure,
-    compute_influence_index,
-    compute_flux_influence_index,
-    is_output_complete,
-    is_buffering_structure,
-    is_strong_buffering_structure,
-    find_buffering_structure_for_reaction,
-    enumerate_buffering_structures,
-    enumerate_strong_buffering_structures,
-    minimal_form,
-    reconstruct_fluxes,
-)
+import importlib
+from typing import TYPE_CHECKING
 
-__all__ = [
-    # Core
-    "Boundary",
-    "Reaction",
-    "ReactionNetwork",
-    "RectangularStateSpace",
-    "StateSpace",
-    "TrapezoidalStateSpace",
-    "build_generator",
-    "outflow_rate",
-    # FSP
-    "FSPResult",
-    "FSPTimeseriesResult",
-    "expected_value",
-    "marginals",
-    "solve_fsp",
-    "solve_fsp_timeseries",
-    # sFSP
-    "SFSPResult",
-    "solve_sfsp",
-    "stationary_distribution",
-    # Tensor
-    "TensorOperator",
-    "solve_fsp_tensor",
-    # SSA
-    "Trajectory",
-    "TrajectoryEnsemble",
-    "delay_ssa",
-    "direct_method",
-    "first_reaction_method",
-    "modified_next_reaction",
-    "next_reaction_method",
-    "tau_leap",
-    # Moments
-    "MomentResult",
-    "MomentSystem",
-    "solve_moments",
-    # Phase-type
-    "PhaseType",
-    "augment_with_phase_delays",
-    # Irreducibility (Gupta-Khammash 2018)
-    "AbsorbingStates",
-    "ConservationAnalysis",
-    "IrreducibilityResult",
-    "analyze_irreducibility",
-    "bounded_species",
-    "conservation_laws",
-    "find_absorbing_states",
-    "is_birth_exhaustive",
-    "is_death_exhaustive",
-    # Foster-Lyapunov ergodicity (Gupta-Briat-Khammash, Briat-Khammash)
-    "CharacteristicData",
-    "ErgodicityResult",
-    "characteristic_matrix",
-    "check_ergodicity",
-    "check_interval_ergodicity",
-    "check_robust_ergodicity",
-    "check_sign_ergodicity",
-    "check_structural_ergodicity",
-    "sign_pattern_matrix",
-    # Deprecated ergodicity aliases (renamed check_*; removed in a future release)
-    "test_ergodicity",
-    "test_interval_ergodicity",
-    "test_robust_ergodicity",
-    "test_sign_ergodicity",
-    "test_structural_ergodicity",
-    # Deterministic analysis
-    "DeterministicTrajectory",
-    "SteadyState",
-    "StabilityResult",
-    "jacobian",
-    "local_stability",
-    "lyapunov_stability",
-    "rre_rates",
-    "rre_rhs",
-    "simulate_deterministic",
-    "steady_states",
-    # Robust Lyapunov Functions (Al-Radhawi-Angeli-Sontag 2020)
-    "Extremals",
-    "MNetworkResult",
-    "RLFAnalysis",
-    "RLFResult",
-    "analyze_rlf",
-    "construct_pwl_rlf_iterative",
-    "construct_pwl_rlf_lp",
-    "is_M_network",
-    "maxmin_rlf",
-    "p_matrix_necessary_condition",
-    "rank_one_extremals",
-    "verify_rlf",
-    "verify_rlf_structural",
-    # Blanchini BDC decomposition and dual networks
-    "BDCDecomposition",
-    "DualNetwork",
-    "StructuralNonSingularity",
-    "StructuralStabilityResult",
-    "bdc_decomposition",
-    "dual_is_structurally_stable",
-    "dual_network",
-    "is_structurally_stable_bdc",
-    "structural_non_singularity",
-    # Visualization
-    "plot_distribution_waterfall",
-    "plot_joint_heatmap",
-    # SBML I/O
-    "SBMLNotInstalled",
-    "from_sbml_string",
-    "read_sbml",
-    "to_sbml_string",
-    "write_sbml",
-    # CRN structure (Feinberg)
-    "CRNStructure",
-    "crn_structure",
-    # CRN properties (predicates and plot)
-    "DeficiencyReport",
-    "complex_balance_certificate",
-    "deficiency_report",
-    "is_complex_balanced",
-    "is_consistent",
-    "is_detailed_balanced",
-    "is_endotactic",
-    "is_reversible",
-    "is_strongly_endotactic",
-    "is_weakly_reversible",
-    "linkage_class_deficiencies",
-    "plot_reaction_graph",
-    # ACR (Shinar-Feinberg, Cappelletti-Gupta-Khammash)
-    "ACRIntegrator",
-    "ACRResult",
-    "check_acr",
-    "check_kms_structural_acr",
-    "check_shinar_feinberg_acr",
-    "construct_acr_integrator",
-    # Deprecated ACR aliases (renamed check_*; removed in a future release)
-    "test_acr",
-    "test_kms_structural_acr",
-    "test_shinar_feinberg_acr",
-    # maxRPA (Gupta-Khammash)
-    "RPAIntegrator",
-    "RPAResult",
-    "check_rpa",
-    "construct_rpa_integrator",
-    # Deprecated maxRPA alias (renamed check_rpa; removed in a future release)
-    "test_rpa",
-    # Unified entry point
-    "AdaptationAnalysis",
-    "analyze_adaptation",
-    # Araujo-Liotta Grobner-basis RPA polynomial
-    "RPAPolynomialResult",
-    "compute_rpa_polynomial",
-    "extract_setpoint",
-    "rre_symbolic",
-    "scan_rpa_species",
-    # Hirono buffering structures and Hong-Moon-Hirono-Kim flux RPA
-    "BufferingStructure",
-    "compute_influence_index",
-    "compute_flux_influence_index",
-    "is_output_complete",
-    "is_buffering_structure",
-    "is_strong_buffering_structure",
-    "find_buffering_structure_for_reaction",
-    "enumerate_buffering_structures",
-    "enumerate_strong_buffering_structures",
-    "minimal_form",
-    "reconstruct_fluxes",
-]
+# The exception hierarchy has no third-party dependencies and must always
+# be catchable without triggering a heavy submodule import, so it is the
+# one thing imported eagerly.
+from .exceptions import (
+    CMEToolkitError,
+    ConvergenceError,
+    DependencyError,
+    NetworkError,
+    StateSpaceError,
+    TruncationError,
+)
 
 __version__ = "0.10.0"
+
+# Public name -> submodule, used for lazy (PEP 562) attribute loading.
+# Grouped by submodule to mirror the package layout.
+_EXPORTS: dict[str, list[str]] = {
+    "network": ["Reaction", "ReactionNetwork"],
+    "statespace": [
+        "RectangularStateSpace",
+        "StateSpace",
+        "TrapezoidalStateSpace",
+    ],
+    "operator": ["Boundary", "build_generator", "outflow_rate"],
+    "fsp": [
+        "FSPResult",
+        "FSPTimeseriesResult",
+        "expected_value",
+        "marginals",
+        "solve_fsp",
+        "solve_fsp_timeseries",
+    ],
+    "sfsp": ["SFSPResult", "solve_sfsp", "stationary_distribution"],
+    "tensor": ["TensorOperator", "solve_fsp_tensor"],
+    "ssa": [
+        "Trajectory",
+        "TrajectoryEnsemble",
+        "delay_ssa",
+        "direct_method",
+        "first_reaction_method",
+        "modified_next_reaction",
+        "next_reaction_method",
+        "tau_leap",
+    ],
+    "moments": ["MomentResult", "MomentSystem", "solve_moments"],
+    "phasetype": ["PhaseType", "augment_with_phase_delays"],
+    "irreducibility": [
+        "AbsorbingStates",
+        "ConservationAnalysis",
+        "IrreducibilityResult",
+        "analyze_irreducibility",
+        "bounded_species",
+        "conservation_laws",
+        "find_absorbing_states",
+        "is_birth_exhaustive",
+        "is_death_exhaustive",
+    ],
+    "foster_lyapunov": [
+        "CharacteristicData",
+        "ErgodicityResult",
+        "characteristic_matrix",
+        "check_ergodicity",
+        "check_interval_ergodicity",
+        "check_robust_ergodicity",
+        "check_sign_ergodicity",
+        "check_structural_ergodicity",
+        "sign_pattern_matrix",
+        # Deprecated test_* aliases (renamed to check_*).
+        "test_ergodicity",
+        "test_interval_ergodicity",
+        "test_robust_ergodicity",
+        "test_sign_ergodicity",
+        "test_structural_ergodicity",
+    ],
+    "deterministic": [
+        "DeterministicTrajectory",
+        "SteadyState",
+        "StabilityResult",
+        "jacobian",
+        "local_stability",
+        "lyapunov_stability",
+        "rre_rates",
+        "rre_rhs",
+        "simulate_deterministic",
+        "steady_states",
+    ],
+    "rlf": [
+        "Extremals",
+        "MNetworkResult",
+        "RLFAnalysis",
+        "RLFResult",
+        "analyze_rlf",
+        "construct_pwl_rlf_iterative",
+        "construct_pwl_rlf_lp",
+        "is_M_network",
+        "maxmin_rlf",
+        "p_matrix_necessary_condition",
+        "rank_one_extremals",
+        "verify_rlf",
+        "verify_rlf_structural",
+    ],
+    "bdc": [
+        "BDCDecomposition",
+        "DualNetwork",
+        "StructuralNonSingularity",
+        "StructuralStabilityResult",
+        "bdc_decomposition",
+        "dual_is_structurally_stable",
+        "dual_network",
+        "is_structurally_stable_bdc",
+        "structural_non_singularity",
+    ],
+    "visualization": ["plot_distribution_waterfall", "plot_joint_heatmap"],
+    "sbml": [
+        "SBMLNotInstalled",
+        "from_sbml_string",
+        "read_sbml",
+        "to_sbml_string",
+        "write_sbml",
+    ],
+    "crn_structure": ["CRNStructure", "crn_structure"],
+    "crn_properties": [
+        "DeficiencyReport",
+        "complex_balance_certificate",
+        "deficiency_report",
+        "is_complex_balanced",
+        "is_consistent",
+        "is_detailed_balanced",
+        "is_endotactic",
+        "is_reversible",
+        "is_strongly_endotactic",
+        "is_weakly_reversible",
+        "linkage_class_deficiencies",
+        "plot_reaction_graph",
+    ],
+    "acr": [
+        "ACRIntegrator",
+        "ACRResult",
+        "check_acr",
+        "check_kms_structural_acr",
+        "check_shinar_feinberg_acr",
+        "construct_acr_integrator",
+        # Deprecated test_* aliases (renamed to check_*).
+        "test_acr",
+        "test_kms_structural_acr",
+        "test_shinar_feinberg_acr",
+    ],
+    "rpa": [
+        "RPAIntegrator",
+        "RPAResult",
+        "check_rpa",
+        "construct_rpa_integrator",
+        # Deprecated test_* alias (renamed to check_rpa).
+        "test_rpa",
+    ],
+    "adaptation": ["AdaptationAnalysis", "analyze_adaptation"],
+    "araujo_liotta": [
+        "RPAPolynomialResult",
+        "compute_rpa_polynomial",
+        "extract_setpoint",
+        "rre_symbolic",
+        "scan_rpa_species",
+    ],
+    "buffering": [
+        "BufferingStructure",
+        "compute_influence_index",
+        "compute_flux_influence_index",
+        "is_output_complete",
+        "is_buffering_structure",
+        "is_strong_buffering_structure",
+        "find_buffering_structure_for_reaction",
+        "enumerate_buffering_structures",
+        "enumerate_strong_buffering_structures",
+        "minimal_form",
+        "reconstruct_fluxes",
+    ],
+    # Backend-availability error lives in the private convex module; surface
+    # it lazily so accessing it does not eagerly import cvxpy.
+    "_convex": ["BackendUnavailable"],
+}
+
+# Flat name -> submodule map consumed by __getattr__.
+_LAZY: dict[str, str] = {
+    name: module for module, names in _EXPORTS.items() for name in names
+}
+
+# Eagerly imported exceptions (already real module attributes).
+_EAGER = [
+    "CMEToolkitError",
+    "NetworkError",
+    "StateSpaceError",
+    "TruncationError",
+    "ConvergenceError",
+    "DependencyError",
+]
+
+__all__ = _EAGER + sorted(_LAZY)
+
+
+def __getattr__(name: str):
+    """Lazily import a public name from its submodule on first access (PEP 562)."""
+    module_name = _LAZY.get(name)
+    if module_name is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    module = importlib.import_module(f".{module_name}", __name__)
+    value = getattr(module, name)
+    globals()[name] = value  # cache so __getattr__ is not called again
+    return value
+
+
+def __dir__() -> list[str]:
+    return sorted(__all__)
+
+
+if TYPE_CHECKING:
+    # Eager imports for static type checkers and IDE autocompletion only;
+    # never executed at runtime, so they cost nothing at import time.
+    from .acr import (
+        ACRIntegrator,
+        ACRResult,
+        check_acr,
+        check_kms_structural_acr,
+        check_shinar_feinberg_acr,
+        construct_acr_integrator,
+        test_acr,
+        test_kms_structural_acr,
+        test_shinar_feinberg_acr,
+    )
+    from .adaptation import AdaptationAnalysis, analyze_adaptation
+    from .araujo_liotta import (
+        RPAPolynomialResult,
+        compute_rpa_polynomial,
+        extract_setpoint,
+        rre_symbolic,
+        scan_rpa_species,
+    )
+    from .bdc import (
+        BDCDecomposition,
+        DualNetwork,
+        StructuralNonSingularity,
+        StructuralStabilityResult,
+        bdc_decomposition,
+        dual_is_structurally_stable,
+        dual_network,
+        is_structurally_stable_bdc,
+        structural_non_singularity,
+    )
+    from .buffering import (
+        BufferingStructure,
+        compute_flux_influence_index,
+        compute_influence_index,
+        enumerate_buffering_structures,
+        enumerate_strong_buffering_structures,
+        find_buffering_structure_for_reaction,
+        is_buffering_structure,
+        is_output_complete,
+        is_strong_buffering_structure,
+        minimal_form,
+        reconstruct_fluxes,
+    )
+    from ._convex import BackendUnavailable
+    from .crn_properties import (
+        DeficiencyReport,
+        complex_balance_certificate,
+        deficiency_report,
+        is_complex_balanced,
+        is_consistent,
+        is_detailed_balanced,
+        is_endotactic,
+        is_reversible,
+        is_strongly_endotactic,
+        is_weakly_reversible,
+        linkage_class_deficiencies,
+        plot_reaction_graph,
+    )
+    from .crn_structure import CRNStructure, crn_structure
+    from .deterministic import (
+        DeterministicTrajectory,
+        StabilityResult,
+        SteadyState,
+        jacobian,
+        local_stability,
+        lyapunov_stability,
+        rre_rates,
+        rre_rhs,
+        simulate_deterministic,
+        steady_states,
+    )
+    from .foster_lyapunov import (
+        CharacteristicData,
+        ErgodicityResult,
+        characteristic_matrix,
+        check_ergodicity,
+        check_interval_ergodicity,
+        check_robust_ergodicity,
+        check_sign_ergodicity,
+        check_structural_ergodicity,
+        sign_pattern_matrix,
+        test_ergodicity,
+        test_interval_ergodicity,
+        test_robust_ergodicity,
+        test_sign_ergodicity,
+        test_structural_ergodicity,
+    )
+    from .fsp import (
+        FSPResult,
+        FSPTimeseriesResult,
+        expected_value,
+        marginals,
+        solve_fsp,
+        solve_fsp_timeseries,
+    )
+    from .irreducibility import (
+        AbsorbingStates,
+        ConservationAnalysis,
+        IrreducibilityResult,
+        analyze_irreducibility,
+        bounded_species,
+        conservation_laws,
+        find_absorbing_states,
+        is_birth_exhaustive,
+        is_death_exhaustive,
+    )
+    from .moments import MomentResult, MomentSystem, solve_moments
+    from .network import Reaction, ReactionNetwork
+    from .operator import Boundary, build_generator, outflow_rate
+    from .phasetype import PhaseType, augment_with_phase_delays
+    from .rlf import (
+        Extremals,
+        MNetworkResult,
+        RLFAnalysis,
+        RLFResult,
+        analyze_rlf,
+        construct_pwl_rlf_iterative,
+        construct_pwl_rlf_lp,
+        is_M_network,
+        maxmin_rlf,
+        p_matrix_necessary_condition,
+        rank_one_extremals,
+        verify_rlf,
+        verify_rlf_structural,
+    )
+    from .rpa import (
+        RPAIntegrator,
+        RPAResult,
+        check_rpa,
+        construct_rpa_integrator,
+        test_rpa,
+    )
+    from .sbml import (
+        SBMLNotInstalled,
+        from_sbml_string,
+        read_sbml,
+        to_sbml_string,
+        write_sbml,
+    )
+    from .sfsp import SFSPResult, solve_sfsp, stationary_distribution
+    from .ssa import (
+        Trajectory,
+        TrajectoryEnsemble,
+        delay_ssa,
+        direct_method,
+        first_reaction_method,
+        modified_next_reaction,
+        next_reaction_method,
+        tau_leap,
+    )
+    from .statespace import (
+        RectangularStateSpace,
+        StateSpace,
+        TrapezoidalStateSpace,
+    )
+    from .tensor import TensorOperator, solve_fsp_tensor
+    from .visualization import (
+        plot_distribution_waterfall,
+        plot_joint_heatmap,
+    )

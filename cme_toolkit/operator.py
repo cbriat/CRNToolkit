@@ -28,6 +28,7 @@ from typing import Tuple
 import numpy as np
 import scipy.sparse as sp
 
+from .exceptions import NetworkError, StateSpaceError
 from .network import ReactionNetwork
 from .statespace import StateSpace
 
@@ -86,26 +87,26 @@ def build_generator(
         boundary = Boundary(boundary)
     except ValueError:
         valid = ", ".join(repr(b.value) for b in Boundary)
-        raise ValueError(
+        raise NetworkError(
             f"Unknown boundary {boundary!r}; expected one of {valid}."
         ) from None
 
     if network.num_species != state_space.dim:
-        raise ValueError(
+        raise NetworkError(
             f"Network has {network.num_species} species but the state space "
             f"is {state_space.dim}-dimensional."
         )
 
     for rxn in network.reactions:
         if rxn.time_varying:
-            raise ValueError(
+            raise NetworkError(
                 f"Reaction '{rxn.name}' is time-varying, but build_generator "
                 "assembles a single time-independent generator A. Evaluate "
                 "the propensities at a fixed time and build a network of "
                 "time-independent reactions, or use an SSA solver."
             )
         if rxn.is_delayed:
-            raise ValueError(
+            raise NetworkError(
                 f"Reaction '{rxn.name}' has a delay. The CME is not Markov "
                 "on the species counts alone for delayed reactions (the "
                 "deferred effect 'delayed_stoich' depends on pending "
@@ -126,10 +127,10 @@ def build_generator(
     use_absorb = boundary == Boundary.FSP
     if boundary == Boundary.SFSP:
         if designated_state is None:
-            raise ValueError("sFSP requires a designated_state.")
+            raise StateSpaceError("sFSP requires a designated_state.")
         l = state_space.index(np.asarray(designated_state, dtype=np.int64))
         if l < 0:
-            raise ValueError("designated_state is not in the truncation.")
+            raise StateSpaceError("designated_state is not in the truncation.")
     else:
         l = -1
 

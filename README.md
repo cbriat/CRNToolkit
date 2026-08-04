@@ -145,6 +145,11 @@ pip install -e ".[sbml]"            # python-libsbml for SBML I/O
 pip install -e ".[notebook]"        # jupyter stack
 ```
 
+Importing the package is cheap: `import cme_toolkit` loads lazily
+(PEP 562), so the heavy optional dependencies (`cvxpy`, `libsbml`) and
+even `sympy` are pulled in only the first time you use a tool that needs
+them, not at import time.
+
 ## 60-second tour
 
 A birth-death process `0 -> X -> 0` with birth rate 8 and death rate 1:
@@ -182,7 +187,7 @@ from cme_toolkit import (
 )
 import numpy as np
 
-# 1. Sample paths with the next-reaction method (Gibson-Bruck 2000).
+# 1. Sample paths with Gillespie's direct method (Gillespie 1977).
 ens = direct_method(net, initial_state=[0], t_final=15.0,
                     n_trajectories=1000,
                     t_grid=np.linspace(0, 15, 31), seed=2025)
@@ -275,6 +280,58 @@ Transient FSP using the tensor-structured operator (`TensorOperator`).
 Matvec costs scale as `O(R d N)` instead of `O(N^2)` and the full sparse
 matrix is never materialised.
 
+## Error handling
+
+Every exception the toolkit raises derives from a single catchable base,
+`CMEToolkitError`, so an entire computation can be guarded with one
+`except` clause:
+
+```python
+from cme_toolkit import ReactionNetwork, solve_fsp, CMEToolkitError
+import numpy as np
+
+net = ReactionNetwork(species=["X"])
+net.add_mass_action(products={"X": 1}, rate=50.0)
+net.add_mass_action(reactants={"X": 1}, rate=1.0)
+
+try:
+    solve_fsp(net, initial_state=np.array([0]), t_final=5.0,
+              tolerance=1e-12, initial_shape=(3,), max_shape=(4,),
+              max_iterations=1)
+except CMEToolkitError as exc:
+    print("solver failed:", exc)
+```
+
+The subclasses are:
+
+* `NetworkError` -- invalid network, reaction, species, or rate;
+* `StateSpaceError` -- invalid truncation or indexing;
+* `TruncationError` -- an FSP / sFSP truncation was exhausted before the
+  tolerance was met (as in the example above, whose `max_shape` is
+  deliberately too small);
+* `ConvergenceError` -- an iterative solver failed to converge;
+* `DependencyError` -- a required optional dependency is missing
+  (`SBMLNotInstalled` and `BackendUnavailable` are subclasses of this).
+
+The hierarchy is backward compatible: each exception is *also* the
+builtin type it used to be, so pre-existing `except` clauses keep
+working. `NetworkError` and `StateSpaceError` are also `ValueError`s,
+`TruncationError` and `ConvergenceError` are also `RuntimeError`s, and
+`DependencyError` is also an `ImportError`. The truncation failure above
+can therefore be caught as `TruncationError`, as `CMEToolkitError`, or as
+`RuntimeError`.
+
+## Design notes
+
+The nine public analysis entry points were renamed from `test_*` to
+`check_*` (`check_ergodicity`, `check_acr`, `check_rpa`,
+`check_shinar_feinberg_acr`, `check_sign_ergodicity`, and so on): they are
+analysis routines, not tests, and the `test_` prefix caused `pytest` to
+collect them as test functions in any project that imported them. The
+former `test_*` names remain available as deprecated aliases that emit a
+`DeprecationWarning` and will be removed in a future release; new code
+should use the `check_*` names.
+
 ## Repository layout
 
 ```
@@ -304,6 +361,7 @@ cme_toolkit/
     araujo_liotta.py  Grobner-basis RPA polynomial extraction (any deficiency)
     buffering.py      Hirono topological buffering structures + Hong-Moon-Hirono-Kim flux RPA + minimal form
     crn_properties.py Structural / algebraic predicates and report
+    exceptions.py     catchable CMEToolkitError exception hierarchy
     _convex.py        LP / SDP / copositive backend abstraction
   docs/
     manual.tex        LaTeX user manual
@@ -351,7 +409,7 @@ which is convenient when iterating on a single area:
 python3 tests/test_all.py
 ```
 
-The full suite runs in roughly ten seconds.
+The full suite runs in roughly a minute.
 
 ## References
 

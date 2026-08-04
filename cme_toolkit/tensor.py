@@ -42,6 +42,7 @@ import numpy as np
 import scipy.sparse as sp
 import scipy.sparse.linalg as spla
 
+from .exceptions import NetworkError, StateSpaceError, TruncationError
 from .network import ReactionNetwork
 from .operator import Boundary
 from .statespace import RectangularStateSpace
@@ -100,24 +101,24 @@ class TensorOperator:
         self.boundary = boundary
 
         if network.num_species != self.dim:
-            raise ValueError(
+            raise NetworkError(
                 f"Network has {network.num_species} species but shape has "
                 f"{self.dim} entries."
             )
 
         if boundary == Boundary.SFSP:
             if designated_state is None:
-                raise ValueError("SFSP boundary requires designated_state.")
+                raise StateSpaceError("SFSP boundary requires designated_state.")
             self._designated_state = np.asarray(designated_state, dtype=np.int64)
             if self._designated_state.shape != (self.dim,):
-                raise ValueError(
+                raise StateSpaceError(
                     f"designated_state has shape "
                     f"{self._designated_state.shape}, expected ({self.dim},)."
                 )
             if np.any(self._designated_state < 0) or np.any(
                 self._designated_state >= np.array(self.shape)
             ):
-                raise ValueError("designated_state is not in the truncation.")
+                raise StateSpaceError("designated_state is not in the truncation.")
             self._designated_idx = int(np.ravel_multi_index(
                 self._designated_state, self.shape
             ))
@@ -144,14 +145,14 @@ class TensorOperator:
         out: list[_RxnFactors] = []
         for rxn in self.network.reactions:
             if rxn.separable_factors is None:
-                raise ValueError(
+                raise NetworkError(
                     f"Reaction '{rxn.name}' has no separable_factors. The "
                     "tensor operator requires every reaction's propensity to "
                     "be rank-one separable. Use add_mass_action or supply "
                     "separable_factors explicitly."
                 )
             if len(rxn.separable_factors) != d:
-                raise ValueError(
+                raise NetworkError(
                     f"Reaction '{rxn.name}' has "
                     f"{len(rxn.separable_factors)} separable factors but the "
                     f"network has {d} species."
@@ -393,11 +394,11 @@ def solve_fsp_tensor(
     d = network.num_species
     x0 = np.asarray(initial_state, dtype=np.int64)
     if x0.shape != (d,):
-        raise ValueError(
+        raise NetworkError(
             f"initial_state has shape {x0.shape}, expected ({d},)."
         )
     if np.any(x0 < 0):
-        raise ValueError(
+        raise StateSpaceError(
             f"initial_state must have non-negative entries; got "
             f"{x0.tolist()}."
         )
@@ -454,12 +455,12 @@ def solve_fsp_tensor(
                 m = min(m, max_shape[k])
             new_shape.append(m)
         if new_shape == shape and max_shape is not None:
-            raise RuntimeError(
+            raise TruncationError(
                 f"Tensor FSP: tolerance {tolerance} not met at max_shape; "
                 f"leaked = {leaked:g}."
             )
         shape = new_shape
 
-    raise RuntimeError(
+    raise TruncationError(
         f"Tensor FSP did not converge in {max_iterations} expansions."
     )

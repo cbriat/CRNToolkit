@@ -32,6 +32,8 @@ from typing import Iterable
 
 import numpy as np
 
+from .exceptions import StateSpaceError
+
 
 class StateSpace:
     """Base class for finite state-space truncations."""
@@ -73,7 +75,7 @@ class RectangularStateSpace(StateSpace):
     def __init__(self, shape: Iterable[int]) -> None:
         self.shape = tuple(int(n) for n in shape)
         if any(n < 1 for n in self.shape):
-            raise ValueError("All shape entries must be >= 1.")
+            raise StateSpaceError("All shape entries must be >= 1.")
         self.dim = len(self.shape)
         self.size = int(np.prod(self.shape))
         self._strides = self._compute_strides()
@@ -105,7 +107,7 @@ class RectangularStateSpace(StateSpace):
     def index(self, state: np.ndarray) -> int:
         state = np.asarray(state, dtype=np.int64)
         if state.shape != (self.dim,):
-            raise ValueError(f"State has wrong shape {state.shape}.")
+            raise StateSpaceError(f"State has wrong shape {state.shape}.")
         if np.any(state < 0) or np.any(state >= np.array(self.shape)):
             return -1
         return int(np.dot(state, self._strides))
@@ -114,7 +116,7 @@ class RectangularStateSpace(StateSpace):
         """Vectorized ``index``. Returns -1 for out-of-bounds states."""
         states = np.asarray(states, dtype=np.int64)
         if states.ndim != 2 or states.shape[1] != self.dim:
-            raise ValueError("Expected (N, d) array of states.")
+            raise StateSpaceError("Expected (N, d) array of states.")
         shape = np.array(self.shape, dtype=np.int64)
         in_bounds = np.all((states >= 0) & (states < shape), axis=1)
         idxs = states @ self._strides
@@ -140,9 +142,9 @@ class TrapezoidalStateSpace(StateSpace):
 
     def __init__(self, dim: int, sum_low: int, sum_high: int) -> None:
         if dim < 1:
-            raise ValueError("dim must be >= 1.")
+            raise StateSpaceError("dim must be >= 1.")
         if sum_low < 0 or sum_high < sum_low:
-            raise ValueError("Require 0 <= sum_low <= sum_high.")
+            raise StateSpaceError("Require 0 <= sum_low <= sum_high.")
         self.dim = int(dim)
         self.sum_low = int(sum_low)
         self.sum_high = int(sum_high)

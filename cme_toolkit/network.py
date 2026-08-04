@@ -17,6 +17,8 @@ from typing import Any, Callable, Sequence
 
 import numpy as np
 
+from .exceptions import NetworkError
+
 
 PropensityFn = Callable[[np.ndarray], float]
 TimeVaryingPropensityFn = Callable[[np.ndarray, float], float]
@@ -91,7 +93,7 @@ class Reaction:
         # reaction (mutating the caller's array would mutate the network).
         self.stoich = np.array(self.stoich, dtype=np.int64, copy=True)
         if self.stoich.ndim != 1:
-            raise ValueError("Stoichiometry must be a 1-D vector.")
+            raise NetworkError("Stoichiometry must be a 1-D vector.")
         if self.reactants is not None:
             self.reactants = np.array(self.reactants, dtype=np.int64,
                                       copy=True)
@@ -100,14 +102,14 @@ class Reaction:
                                      copy=True)
         if self.delay is not None:
             if self.delayed_stoich is None:
-                raise ValueError(
+                raise NetworkError(
                     f"Reaction '{self.name}' has a delay but no "
                     "delayed_stoich was provided."
                 )
             self.delayed_stoich = np.array(self.delayed_stoich,
                                            dtype=np.int64, copy=True)
             if self.delayed_stoich.shape != self.stoich.shape:
-                raise ValueError(
+                raise NetworkError(
                     "delayed_stoich must have the same shape as stoich."
                 )
 
@@ -171,7 +173,7 @@ class ReactionNetwork:
             raise TypeError(
                 "species must be a sequence of species-name strings.")
         if not names:
-            raise ValueError("At least one species is required.")
+            raise NetworkError("At least one species is required.")
         bad = [n for n in names if not isinstance(n, str)]
         if bad:
             raise TypeError(
@@ -185,7 +187,7 @@ class ReactionNetwork:
         if dups:
             # A duplicate collapses _species_index onto the last
             # occurrence, silently mis-indexing every state vector.
-            raise ValueError(
+            raise NetworkError(
                 f"Duplicate species names: {dups!r}. Species names must "
                 "be unique; they index the state vector.")
         self.species = names
@@ -387,9 +389,9 @@ class ReactionNetwork:
             The added reaction with ``is_delayed`` True.
         """
         if delay is None:
-            raise ValueError("add_delayed_reaction requires a delay.")
+            raise NetworkError("add_delayed_reaction requires a delay.")
         if kind not in ("consuming", "non_consuming"):
-            raise ValueError(
+            raise NetworkError(
                 f"Unknown delay kind '{kind}'. Use 'consuming' or "
                 "'non_consuming'."
             )
@@ -399,7 +401,7 @@ class ReactionNetwork:
             except (TypeError, ValueError):
                 delay_val = None
             if delay_val is not None and delay_val < 0:
-                raise ValueError(
+                raise NetworkError(
                     f"Delay must be non-negative, got {delay_val}.")
         reactants = reactants or {}
         products = products or {}
@@ -431,7 +433,7 @@ class ReactionNetwork:
         else:
             rate = float(rate)
             if not np.isfinite(rate) or rate < 0:
-                raise ValueError(
+                raise NetworkError(
                     f"Mass-action rate must be finite and non-negative, "
                     f"got {rate}.")
 
@@ -503,7 +505,7 @@ class ReactionNetwork:
 
         rate = float(rate)
         if not np.isfinite(rate) or rate < 0:
-            raise ValueError(
+            raise NetworkError(
                 f"Mass-action rate must be finite and non-negative, got "
                 f"{rate}. (A negative rate gives a negative propensity, "
                 "which is not a valid CME generator.)")
@@ -576,11 +578,11 @@ class ReactionNetwork:
             # Casting straight to int64 truncates: a coefficient of 0.5
             # would silently become a reaction that changes nothing.
             if not np.all(np.isfinite(raw)):
-                raise ValueError(
+                raise NetworkError(
                     "Stoichiometry vector contains non-finite entries.")
             if not np.allclose(raw, np.round(raw)):
                 bad = raw[~np.isclose(raw, np.round(raw))]
-                raise ValueError(
+                raise NetworkError(
                     f"Non-integer stoichiometry {bad.tolist()}; the CME "
                     "requires integer stoichiometric coefficients.")
             raw = np.round(raw)
@@ -589,7 +591,7 @@ class ReactionNetwork:
                 f"Stoichiometry must be numeric, got dtype {raw.dtype}.")
         v = raw.astype(np.int64)
         if v.shape != (self.num_species,):
-            raise ValueError(
+            raise NetworkError(
                 f"Stoichiometry vector has shape {v.shape}, expected "
                 f"({self.num_species},)."
             )
@@ -634,7 +636,7 @@ def _stoich_counts(net, counts: dict, side: str) -> np.ndarray:
     for sp, count in counts.items():
         n = _as_int(count, f"{side.capitalize()} coefficient for '{sp}'")
         if n < 0:
-            raise ValueError(
+            raise NetworkError(
                 f"{side.capitalize()} coefficient for '{sp}' must be "
                 f"non-negative, got {count!r}.")
         v[net.species_idx(sp)] = n
@@ -645,9 +647,9 @@ def _as_int(val, what: str) -> int:
     """Coerce ``val`` to a Python int, rejecting non-integer values."""
     v = float(val)
     if not np.isfinite(v):
-        raise ValueError(f"{what} must be finite, got {val!r}.")
+        raise NetworkError(f"{what} must be finite, got {val!r}.")
     if not np.isclose(v, round(v)):
-        raise ValueError(
+        raise NetworkError(
             f"{what} must be an integer, got {val!r}.")
     return int(round(v))
 

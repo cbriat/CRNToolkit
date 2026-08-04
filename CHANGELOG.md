@@ -53,6 +53,13 @@ see the commit history for specifics.
   pytest to collect them as test functions in any project importing them.
   The former names remain available as deprecated aliases that emit a
   `DeprecationWarning` and will be removed in a future release.
+- **Lazy top-level import.** `import cme_toolkit` is now near-instant: the
+  package exposes its public API lazily (PEP 562) instead of eagerly
+  importing every submodule, so heavy optional dependencies (`cvxpy`,
+  `libsbml`) and `sympy` are pulled in only on first use of the tool that
+  needs them.
+- `SBMLNotInstalled` and `BackendUnavailable` now subclass the new
+  `DependencyError` (and so remain `ImportError`s).
 - Test suite is now run with `pytest tests/` rather than a single script.
   Three test modules (`test_rlf_lp.py`, `test_ergodicity_hierarchy.py`,
   `test_robust_structural.py`) defined a `check()` helper that recorded
@@ -72,6 +79,20 @@ see the commit history for specifics.
 
 ### Added
 
+- **Catchable exception hierarchy** (`cme_toolkit.exceptions`). A single
+  base class `CMEToolkitError` with the subclasses `NetworkError`
+  (invalid network / reaction / species / rate), `StateSpaceError`
+  (invalid truncation or indexing), `TruncationError` (an FSP / sFSP
+  truncation was exhausted before the tolerance was met),
+  `ConvergenceError` (an iterative solver failed to converge), and
+  `DependencyError` (a missing optional dependency). The whole hierarchy
+  is re-exported from the top-level package. It is backward compatible:
+  each subclass *also* derives from the builtin exception the code used to
+  raise, so existing `except` clauses keep working while new code can
+  guard an entire computation with a single `except CMEToolkitError`.
+  `NetworkError` and `StateSpaceError` are also `ValueError`s,
+  `TruncationError` and `ConvergenceError` are also `RuntimeError`s, and
+  `DependencyError` is also an `ImportError`.
 - `CITATION.cff`.
 - `tests/conftest.py`, which stops pytest from collecting any deprecated
   `test_*` API alias imported into a test module as if it were a test.

@@ -33,6 +33,7 @@ import numpy as np
 import sympy as sp
 from scipy.integrate import solve_ivp
 
+from .exceptions import ConvergenceError, NetworkError
 from .network import ReactionNetwork
 
 
@@ -141,7 +142,7 @@ class MomentSystem:
             r.reactants is None or r.rate_constant is None
             for r in net.reactions
         ):
-            raise ValueError(
+            raise NetworkError(
                 "Moment closure beyond mean_field requires mass-action "
                 "reactions (every reaction must record `reactants` and "
                 "`rate_constant`). Re-add reactions via add_mass_action, "
@@ -738,5 +739,5 @@ def solve_moments(
         t_eval=t_eval, method=method, rtol=rtol, atol=atol,
     )
     if not sol.success:
-        raise RuntimeError(f"Moment ODE failed: {sol.message}")
+        raise ConvergenceError(f"Moment ODE failed: {sol.message}")
     return MomentResult(times=sol.t, moments=sol.y.T, system=sys)

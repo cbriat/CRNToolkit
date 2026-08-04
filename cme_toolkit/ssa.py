@@ -39,6 +39,7 @@ from typing import Callable, Sequence
 
 import numpy as np
 
+from .exceptions import NetworkError
 from .network import Reaction, ReactionNetwork
 
 
@@ -128,7 +129,7 @@ class TrajectoryEnsemble:
 def _coerce_initial(x0, d: int) -> np.ndarray:
     x = np.asarray(x0, dtype=np.int64)
     if x.shape != (d,):
-        raise ValueError(
+        raise NetworkError(
             f"initial_state has shape {x.shape}, expected ({d},)."
         )
     return x.copy()
@@ -141,7 +142,7 @@ def _record(times: list, states: list, t: float, x: np.ndarray) -> None:
 
 def _check_no_delays(network: ReactionNetwork, fn_name: str) -> None:
     if network.has_delays:
-        raise ValueError(
+        raise NetworkError(
             f"{fn_name} does not handle delayed reactions. Use "
             "delay_ssa or augment the network with augment_with_phase_delays."
         )
@@ -149,7 +150,7 @@ def _check_no_delays(network: ReactionNetwork, fn_name: str) -> None:
 
 def _check_no_time_varying(network: ReactionNetwork, fn_name: str) -> None:
     if network.is_time_varying:
-        raise ValueError(
+        raise NetworkError(
             f"{fn_name} does not handle time-varying propensities. Use "
             "modified_next_reaction instead."
         )

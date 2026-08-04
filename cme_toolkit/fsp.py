@@ -18,6 +18,7 @@ import numpy as np
 import scipy.sparse as sp
 import scipy.sparse.linalg as spla
 
+from .exceptions import NetworkError, StateSpaceError, TruncationError
 from .network import ReactionNetwork
 from .operator import Boundary, build_generator
 from .statespace import RectangularStateSpace, StateSpace
@@ -100,11 +101,11 @@ def solve_fsp(
     d = network.num_species
     initial_state = np.asarray(initial_state, dtype=np.int64)
     if initial_state.shape != (d,):
-        raise ValueError(
+        raise NetworkError(
             f"initial_state has shape {initial_state.shape}, expected ({d},)."
         )
     if np.any(initial_state < 0):
-        raise ValueError(
+        raise StateSpaceError(
             f"initial_state must have non-negative entries; got "
             f"{initial_state.tolist()}."
         )
@@ -119,7 +120,7 @@ def solve_fsp(
         shape[k] = max(shape[k], int(initial_state[k]) + 1)
 
     if max_shape is not None and len(max_shape) != d:
-        raise ValueError("max_shape must have length equal to num_species.")
+        raise StateSpaceError("max_shape must have length equal to num_species.")
 
     expansions = 0
     for _ in range(max_iterations):
@@ -165,12 +166,12 @@ def solve_fsp(
                     expansions=expansions + 1,
                     final_shape=tuple(shape),
                 )
-            raise RuntimeError(
+            raise TruncationError(
                 f"FSP tolerance {tolerance:g} not met at max_shape={max_shape};"
                 f" current leaked mass is {leaked:g}."
             )
 
-    raise RuntimeError(
+    raise TruncationError(
         f"FSP tolerance {tolerance:g} not met after {max_iterations} "
         f"expansions (last shape {tuple(shape)}, leaked mass {leaked:g}). "
         "Increase max_iterations, or check that the network does not "
@@ -223,10 +224,10 @@ def solve_fsp_timeseries(
         raise ValueError("times[0] must be >= 0.")
     d = network.num_species
     if initial_state.shape != (d,):
-        raise ValueError(
+        raise NetworkError(
             f"initial_state must have length {d}; got {initial_state.shape}.")
     if np.any(initial_state < 0):
-        raise ValueError(
+        raise StateSpaceError(
             f"initial_state must have non-negative entries; got "
             f"{initial_state.tolist()}.")
     if max_iterations < 1:
@@ -238,7 +239,7 @@ def solve_fsp_timeseries(
     for k in range(d):
         shape[k] = max(shape[k], int(initial_state[k]) + 1)
     if max_shape is not None and len(max_shape) != d:
-        raise ValueError("max_shape must have length equal to num_species.")
+        raise StateSpaceError("max_shape must have length equal to num_species.")
 
     t_final = float(times[-1])
     expansions = 0
@@ -301,11 +302,11 @@ def solve_fsp_timeseries(
                     leaked=leaked, expansions=expansions + 1,
                     final_shape=tuple(shape),
                 )
-            raise RuntimeError(
+            raise TruncationError(
                 f"FSP tolerance {tolerance:g} not met at max_shape={max_shape};"
                 f" current leaked mass is {leaked_final:g}.")
 
-    raise RuntimeError(
+    raise TruncationError(
         f"FSP tolerance {tolerance:g} not met after {max_iterations} "
         f"expansions (last shape {tuple(shape)}, leaked mass "
         f"{leaked_final:g}). Increase max_iterations, or check that the "
@@ -352,7 +353,7 @@ def _point_mass(
     p0 = np.zeros(state_space.size + 1)
     idx0 = state_space.index(initial_state)
     if idx0 < 0:
-        raise ValueError(
+        raise StateSpaceError(
             f"initial_state {np.asarray(initial_state).tolist()} is not in "
             "the truncation."
         )

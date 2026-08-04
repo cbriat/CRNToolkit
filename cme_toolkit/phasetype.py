@@ -55,6 +55,7 @@ from typing import Sequence
 import numpy as np
 import scipy.linalg as sla
 
+from .exceptions import NetworkError
 from .network import ReactionNetwork
 
 
@@ -86,23 +87,23 @@ class PhaseType:
         self.alpha = np.asarray(self.alpha, dtype=float).flatten()
         d = self.H.shape[0]
         if self.H.shape != (d, d):
-            raise ValueError(f"H must be square, got shape {self.H.shape}.")
+            raise NetworkError(f"H must be square, got shape {self.H.shape}.")
         if self.alpha.shape != (d,):
-            raise ValueError(
+            raise NetworkError(
                 f"alpha must have length d={d}, got shape "
                 f"{self.alpha.shape}."
             )
         # Validation.
         off_diag = self.H - np.diag(np.diag(self.H))
         if np.any(off_diag < -1e-12):
-            raise ValueError("Off-diagonal entries of H must be >= 0.")
+            raise NetworkError("Off-diagonal entries of H must be >= 0.")
         if np.any(np.diag(self.H) > 1e-12):
-            raise ValueError("Diagonal entries of H must be <= 0.")
+            raise NetworkError("Diagonal entries of H must be <= 0.")
         row_sums = self.H.sum(axis=1)
         if np.any(row_sums > 1e-12):
-            raise ValueError("Row sums of H must be <= 0.")
+            raise NetworkError("Row sums of H must be <= 0.")
         if np.any(self.alpha < -1e-12) or self.alpha.sum() > 1.0 + 1e-12:
-            raise ValueError(
+            raise NetworkError(
                 "alpha must be non-negative with sum at most 1."
             )
 
@@ -255,7 +256,7 @@ class PhaseType:
     def erlang(cls, shape: int, rate: float) -> "PhaseType":
         """Erlang(shape, rate): sum of `shape` iid Exp(rate)."""
         if shape < 1:
-            raise ValueError("shape must be >= 1.")
+            raise NetworkError("shape must be >= 1.")
         H = -rate * np.eye(shape)
         for i in range(shape - 1):
             H[i, i + 1] = rate
@@ -275,9 +276,9 @@ class PhaseType:
         rates = np.asarray(rates, dtype=float)
         weights = np.asarray(weights, dtype=float)
         if rates.shape != weights.shape:
-            raise ValueError("rates and weights must have the same shape.")
+            raise NetworkError("rates and weights must have the same shape.")
         if not np.isclose(weights.sum(), 1.0):
-            raise ValueError("weights must sum to 1.")
+            raise NetworkError("weights must sum to 1.")
         d = len(rates)
         H = -np.diag(rates)
         alpha = weights.copy()
@@ -295,9 +296,9 @@ class PhaseType:
         rates = list(rates)
         weights = np.asarray(weights, dtype=float)
         if len(shapes) != len(rates) or len(shapes) != len(weights):
-            raise ValueError("shapes, rates and weights must agree in length.")
+            raise NetworkError("shapes, rates and weights must agree in length.")
         if not np.isclose(weights.sum(), 1.0):
-            raise ValueError("weights must sum to 1.")
+            raise NetworkError("weights must sum to 1.")
 
         d = int(sum(shapes))
         H = np.zeros((d, d))
@@ -328,7 +329,7 @@ class PhaseType:
         completion_probs = np.asarray(completion_probs, dtype=float)
         d = len(rates)
         if completion_probs.shape != (d,):
-            raise ValueError(
+            raise NetworkError(
                 "completion_probs must have length len(rates)."
             )
         H = np.zeros((d, d))
@@ -375,14 +376,14 @@ class PhaseType:
         with balanced means is returned.
         """
         if mean <= 0:
-            raise ValueError("mean must be positive.")
+            raise NetworkError("mean must be positive.")
         if variance is None and cv is None:
-            raise ValueError("Provide either variance or cv.")
+            raise NetworkError("Provide either variance or cv.")
         if variance is None:
             variance = (cv * mean) ** 2
         cv2 = variance / mean ** 2
         if cv2 <= 0:
-            raise ValueError("Variance must be strictly positive.")
+            raise NetworkError("Variance must be strictly positive.")
         if cv2 <= 1.0:
             # Bobbio-Horvath-Telek mixture of Erlang(n-1) and Erlang(n)
             # sharing one rate; matches both moments exactly.
@@ -450,7 +451,7 @@ class PhaseType:
         """
         samples = np.asarray(samples, dtype=float).ravel()
         if np.any(samples < 0):
-            raise ValueError("samples must be non-negative.")
+            raise NetworkError("samples must be non-negative.")
         rng = np.random.default_rng(seed)
         m = len(shapes)
         shapes = np.asarray(shapes, dtype=int)
@@ -554,7 +555,7 @@ class PhaseType:
         composability, not for exactness.
         """
         if trigger_rate <= 0:
-            raise ValueError("trigger_rate must be positive.")
+            raise NetworkError("trigger_rate must be positive.")
         d = self.d
         species = ["input", "output"] + [f"{species_prefix}{i+1}"
                                           for i in range(d)]
