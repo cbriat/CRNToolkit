@@ -553,9 +553,11 @@ The structural and stability analysis tools implement:
 
 Full citations are in [`docs/refs.bib`](docs/refs.bib).
 
-## License
+## License and credits
 
-MIT, see [`LICENSE`](LICENSE).
+<a href="https://github.com/cbriat"><img src="https://raw.githubusercontent.com/cbriat/cbriat/HEAD/logos/svg/t1e-seal-indigo.svg" width="64" height="64" align="right" alt="CB seal"></a>
+
+MIT, see [`LICENSE`](LICENSE). Copyright (c) 2026 Corentin Briat. The methods follow the works listed under References.
 
 ## Contributing
 
