@@ -16,10 +16,10 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Compile manual
-        uses: xu-cheng/latex-action@v3
+        uses: xu-cheng/latex-action@v4
         with:
           working_directory: docs
           root_file: manual.tex
@@ -27,7 +27,7 @@ jobs:
           args: -pdf -bibtex -interaction=nonstopmode -file-line-error
 
       - name: Upload PDF
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: crn_toolkit-manual
           path: docs/manual.pdf

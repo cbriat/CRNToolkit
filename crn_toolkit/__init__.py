@@ -99,7 +99,7 @@ from .exceptions import (
     TruncationError,
 )
 
-__version__ = "0.10.0"
+__version__ = "0.11.0"
 
 # Public name -> submodule, used for lazy (PEP 562) attribute loading.
 # Grouped by submodule to mirror the package layout.

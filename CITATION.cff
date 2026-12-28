@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 message: "If you use this software, please cite it as below."
-title: "crn_toolkit: analysis and simulation tools for chemical reaction networks"
+title: "CRNToolkit: analysis and simulation tools for chemical reaction networks"
 abstract: >-
   A Python toolkit for the analysis and simulation of (bio)chemical reaction
   networks across complementary regimes. It covers stochastic analysis of the
@@ -24,8 +24,8 @@ authors:
 repository-code: "https://github.com/cbriat/CRNToolkit"
 url: "https://github.com/cbriat/CRNToolkit"
 license: MIT
-version: 0.10.0
-date-released: "2026-08-04"
+version: 0.11.0
+date-released: "2026-12-28"
 keywords:
   - chemical master equation
   - finite state projection

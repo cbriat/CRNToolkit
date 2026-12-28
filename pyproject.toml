@@ -1,14 +1,15 @@
 [build-system]
-requires = ["setuptools>=61.0", "wheel"]
+requires = ["setuptools>=77.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "crn_toolkit"
-version = "0.10.0"
-description = "Finite State Projection, SSA, moment closure, phase-type, structural and adaptation analysis tools, and SBML I/O for the Chemical Master Equation."
+version = "0.11.0"
+description = "Analysis and simulation of chemical reaction networks: Chemical Master Equation (finite state projection), stochastic simulation, moment closure, phase-type delays, deterministic analysis, structural reaction network theory, ergodicity certificates and SBML I/O."
 readme = "README.md"
-requires-python = ">=3.9"
-license = {file = "LICENSE"}
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [
     {name = "Corentin Briat", email = "corentin.briat@protonmail.com"},
 ]
@@ -25,13 +26,15 @@ keywords = [
     "Lyapunov function",
     "SBML",
     "systems biology",
+    "chemical reaction network theory",
+    "deficiency",
+    "absolute concentration robustness",
+    "robust perfect adaptation",
 ]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Science/Research",
-    "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.9",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
@@ -71,6 +74,8 @@ Homepage = "https://github.com/cbriat/CRNToolkit"
 Documentation = "https://github.com/cbriat/CRNToolkit/blob/main/docs/manual.pdf"
 Repository = "https://github.com/cbriat/CRNToolkit"
 Issues = "https://github.com/cbriat/CRNToolkit/issues"
+Changelog = "https://github.com/cbriat/CRNToolkit/blob/main/CHANGELOG.md"
+Funding = "https://ko-fi.com/cbriat"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

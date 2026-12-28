@@ -27,7 +27,7 @@ pytest tests/
 ```
 
 CI runs this same command on every push and pull request, across Python
-3.9-3.13 on Linux and macOS, and reports coverage. To see the coverage report
+3.10-3.13 on Linux and macOS, and reports coverage. To see the coverage report
 locally:
 
 ```bash

@@ -1,25 +1,35 @@
-# crn_toolkit
+<p align="center">
+  <img src="assets/logo.svg" width="140" height="140" alt="CRNToolkit logo: an interaction network with activations and an inhibition">
+</p>
 
-[![tests](https://github.com/cbriat/CRNToolkit/actions/workflows/tests.yml/badge.svg)](https://github.com/cbriat/CRNToolkit/actions/workflows/tests.yml)
-[![manual](https://github.com/cbriat/CRNToolkit/actions/workflows/build-manual.yml/badge.svg)](https://github.com/cbriat/CRNToolkit/actions/workflows/build-manual.yml)
-[![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/downloads/)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+<h1 align="center">CRNToolkit</h1>
 
-A Python toolkit for the analysis and simulation of (bio)chemical reaction
-networks. It treats a network from several complementary points of view:
+<p align="center">A Python toolkit for the analysis and simulation of chemical reaction networks: stochastic, deterministic and structural.</p>
+
+<p align="center">
+  <a href="https://ko-fi.com/cbriat"><img alt="Support me on Ko-fi" src="https://img.shields.io/badge/support%20me-Ko--fi-ff5e5b?style=for-the-badge&logo=ko-fi&logoColor=white"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/cbriat/CRNToolkit/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/cbriat/CRNToolkit"></a>
+  <a href="https://github.com/cbriat/CRNToolkit/actions/workflows/tests.yml"><img alt="tests" src="https://github.com/cbriat/CRNToolkit/actions/workflows/tests.yml/badge.svg"></a>
+  <a href="https://github.com/cbriat/CRNToolkit/actions/workflows/build-manual.yml"><img alt="manual" src="https://github.com/cbriat/CRNToolkit/actions/workflows/build-manual.yml/badge.svg"></a>
+  <a href="https://www.python.org/downloads/"><img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10+-blue.svg"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green.svg"></a>
+</p>
+
+CRNToolkit (Python package `crn_toolkit`) analyses and simulates
+(bio)chemical reaction networks from several complementary points of view:
 the stochastic Chemical Master Equation (CME), sample-path simulation, the
 deterministic reaction-rate equation, and the purely structural (topology-
-and kinetics-independent) theory of the network. These are organised as
-distinct pillars rather than a single CME pipeline: the stochastic and
-CME-based methods are one part of the package, alongside deterministic
-dynamical-systems analysis and structural chemical-reaction-network theory.
+and kinetics-independent) theory of the network. These are distinct pillars
+rather than a single CME pipeline: the stochastic and CME-based methods are
+one part of the package, alongside deterministic dynamical-systems analysis
+and structural chemical-reaction-network theory.
 
-The package name is historical -- it began as a CME solver -- but the CME
-is now only one of its pillars, so the name should not be read as a
-description of its scope.
-
-> **Author / citation.** Written by Corentin Briat. If you use it in
-> published work, please cite it via [`CITATION.cff`](CITATION.cff).
+A user manual covering theory, API and worked examples is in
+[`docs/manual.pdf`](docs/manual.pdf). If you use the toolkit in published
+work, please cite it (see [Citing](#citing)).
 
 ## What it does
 
@@ -409,7 +419,7 @@ in a future release; new code should use the `check_*` names.
 ## Repository layout
 
 ```
-crn_toolkit/
+CRNToolkit/
   crn_toolkit/        package source
     network.py        reaction network and propensity factorisation
     statespace.py     rectangular and trapezoidal truncations
@@ -437,6 +447,7 @@ crn_toolkit/
     sbml.py           SBML Level 3 import / export (libsbml)
     exceptions.py     catchable CRNToolkitError exception hierarchy
     _convex.py        LP / SDP / copositive backend abstraction
+  assets/             logo
   docs/
     manual.tex        LaTeX user manual
     manual.pdf        compiled PDF
@@ -552,6 +563,26 @@ The structural and stability analysis tools implement:
     iScience **28**, 112394 (2025).
 
 Full citations are in [`docs/refs.bib`](docs/refs.bib).
+
+## Citing
+
+If you use CRNToolkit in published work, please cite it, together with the
+papers of the methods you use (see References):
+
+```bibtex
+@misc{Briat:CRNToolkit,
+  author       = {Corentin Briat},
+  title        = {{CRNToolkit}: analysis and simulation tools for chemical reaction networks},
+  year         = {2026},
+  version      = {0.11.0},
+  publisher    = {GitHub},
+  howpublished = {\url{https://github.com/cbriat/CRNToolkit}}
+}
+```
+
+GitHub also offers this reference in other formats through the "Cite this
+repository" button, from [`CITATION.cff`](CITATION.cff). Changes between
+versions are listed in the [changelog](CHANGELOG.md).
 
 ## License and credits
 

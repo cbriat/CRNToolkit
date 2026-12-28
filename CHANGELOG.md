@@ -5,6 +5,30 @@ All notable changes to `crn_toolkit` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.0] - 2026-12-28
+
+A maintenance release: no change to the analysis code.
+
+### Removed
+
+- Support for Python 3.9, which reached its end of life in October 2025.
+  CRNToolkit now requires Python 3.10 or newer; users on Python 3.9 keep
+  getting 0.10.0 from pip.
+
+### Changed
+
+- README: logo, Ko-fi support link, release badge and a Citing section with a
+  BibTeX entry; the obsolete note about the former package name is removed.
+- Package metadata: a description and keywords that cover the whole toolkit
+  (not only the Chemical Master Equation), and Changelog and Funding links.
+- License metadata in the current format (`license = "MIT"` with
+  `license-files`), which needs setuptools 77 or newer to build. The former
+  format stops being supported by setuptools in February 2027.
+- Continuous integration: the workflows use the current major versions of the
+  GitHub actions (checkout, setup-python, upload-artifact, codecov, LaTeX).
+- The manual's title page shows the version and date of this release.
+- A Sponsor button on the repository (`.github/FUNDING.yml`).
+
 ## [0.10.0] - 2026-08-04
 
 The first public release. It combines the analysis features developed
