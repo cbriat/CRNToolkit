@@ -5,6 +5,13 @@ All notable changes to `crn_toolkit` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Continuous integration tests macOS on Python 3.10 and 3.13 only (Linux
+  still covers 3.10 to 3.13), as GitHub's macOS runners are often unavailable.
+
 ## [0.11.0] - 2026-12-28
 
 A maintenance release: no change to the analysis code.
